@@ -81,7 +81,7 @@ jQuery(document).ready(function ($) {
             },
             success: function (response) {
 
-                console.log('PHP Debugging toggle updated successfully.');
+                if (edd_bulk_lite_upload_vars.js_debugging === 'on') console.log('PHP Debugging toggle updated successfully.');
             },
             error: function () {
                 alert('Error updating PHP Debugging toggle.');
@@ -105,7 +105,7 @@ jQuery(document).ready(function ($) {
             },
             success: function (response) {
 
-                console.log('JS Console Debugging toggle updated successfully.');
+                if (edd_bulk_lite_upload_vars.js_debugging === 'on') console.log('JS Console Debugging toggle updated successfully.');
             },
             error: function () {
                 alert('Error updating JS Console Debugging.');
@@ -144,4 +144,112 @@ jQuery(document).ready(function ($) {
     });
 
   
+
+    // Storage & Import settings share one endpoint.
+    function saveSetting(setting, value) {
+        $.post(ajaxurl, {
+            action: 'edd_bulk_lite_upload_save_setting',
+            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+            setting: setting,
+            value: value
+        }).done(function (response) {
+            if (!response.success) {
+                alert((response.data && response.data.message) || 'Error saving setting.');
+            }
+        }).fail(function () {
+            alert('Error saving setting.');
+        });
+    }
+
+    $('.edd-bulk-setting-toggle').on('change', function () {
+        saveSetting($(this).data('setting'), $(this).is(':checked') ? 'on' : 'off');
+    });
+    $('.edd-bulk-setting-select').on('change', function () {
+        saveSetting($(this).data('setting'), $(this).val());
+    });
+    // Protect files uploaded before 1.0.2: scan, then process in batches.
+    let protectIds = [];
+    const $protectStatus = $('#edd-bulk-protect-status');
+
+    $('#edd-bulk-protect-scan').on('click', function () {
+        const $btn = $(this).prop('disabled', true);
+        $protectStatus.text('Scanning...');
+        $.post(ajaxurl, {
+            action: 'edd_bulk_lite_upload_protect_scan',
+            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce
+        }).done(function (response) {
+            if (!response.success) {
+                $protectStatus.text(response.data.message || 'Scan failed.');
+                return;
+            }
+            protectIds = response.data.download_ids;
+            if (!protectIds.length) {
+                $protectStatus.text('Nothing to do: every imported item already uses a protected (or remote) file.');
+                $('#edd-bulk-protect-run').hide();
+                return;
+            }
+            let msg = protectIds.length + ' item(s) with ' + response.data.file_count + ' public original file(s) found.';
+            if (response.data.skipped_videos) {
+                msg += ' ' + response.data.skipped_videos + ' video(s) will be skipped because ffmpeg is not available to make a preview.';
+            }
+            $protectStatus.text(msg);
+            $('#edd-bulk-protect-run').show();
+        }).fail(function () {
+            $protectStatus.text('Scan failed.');
+        }).always(function () {
+            $btn.prop('disabled', false);
+        });
+    });
+
+    $('#edd-bulk-protect-run').on('click', function () {
+        if (!protectIds.length || !confirm('Move ' + protectIds.length + ' item(s) to protected storage? Make sure you have a backup.')) {
+            return;
+        }
+        const $btn = $(this).prop('disabled', true);
+        const queue = protectIds.slice();
+        const total = queue.length;
+        const totals = { moved: 0, deleted: 0, skipped: [], errors: [] };
+
+        function next() {
+            if (!queue.length) {
+                let msg = 'Done. ' + totals.moved + ' file(s) protected, ' + totals.deleted + ' public copies removed.';
+                if (totals.skipped.length) { msg += '\n\nSkipped:\n' + totals.skipped.join('\n'); }
+                if (totals.errors.length) { msg += '\n\nErrors:\n' + totals.errors.join('\n'); }
+                $protectStatus.text(msg.split('\n')[0]);
+                alert(msg);
+                $btn.hide().prop('disabled', false);
+                protectIds = [];
+                return;
+            }
+            const batch = queue.splice(0, 5);
+            $protectStatus.text('Protecting... ' + (total - queue.length) + ' of ' + total);
+            $.post(ajaxurl, {
+                action: 'edd_bulk_lite_upload_protect_run',
+                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                download_ids: batch
+            }).done(function (response) {
+                if (response.success) {
+                    totals.moved += response.data.moved;
+                    totals.deleted += response.data.deleted;
+                    totals.skipped = totals.skipped.concat(response.data.skipped);
+                    totals.errors = totals.errors.concat(response.data.errors);
+                } else {
+                    totals.errors.push((response.data && response.data.message) || 'A batch failed.');
+                }
+                next();
+            }).fail(function () {
+                totals.errors.push('A batch failed (server error). Run Scan again to pick up anything left.');
+                next();
+            });
+        }
+        next();
+    });
+
+    $(document).on('click', '.edd-bulk-lite-upsell-dismiss', function () {
+        $('.edd-bulk-lite-upsell').remove();
+        $.post(ajaxurl, {
+            action: 'edd_bulk_lite_dismiss_upsell',
+            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce
+        });
+    });
 });

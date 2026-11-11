@@ -1,160 +1,173 @@
 <?php
 // Exit if accessed directly
-if (!defined('ABSPATH')) {
+if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-function edd_bulk_lite_upload_handle_file_uploads_callback()
-{
-    if (!current_user_can('manage_options')) {
-        wp_send_json_error(['message' => 'You are not authorized to perform this action.']);
+// phpcs:disable WordPress.Security.NonceVerification.Missing -- every AJAX handler in this file calls edd_bulk_lite_verify_ajax_request() (capability + nonce) before reading $_POST.
+
+/**
+ * Handles one or more uploaded images/videos.
+ *
+ * - The original (the paid download) is stored in EDD's protected folder
+ *   when "Protect original files" is on, so it can't be fetched directly.
+ * - WordPress's big-image downscaling is disabled for the original, so the
+ *   customer receives the full-resolution file, not a 2560px copy.
+ * - Public previews (thumbnail + 1920px preview, or a short video clip and
+ *   poster frame) are written to the normal public uploads folder.
+ */
+function edd_bulk_lite_upload_handle_file_uploads_callback() {
+    edd_bulk_lite_verify_ajax_request();
+
+    if ( empty( $_FILES['edd_files'] ) || ! is_array( $_FILES['edd_files']['name'] ?? null ) ) {
+        wp_send_json_error( [ 'message' => 'No files received.' ] );
     }
-    if (
-        !isset($_POST['edd_bulk_lite_upload_nonce']) ||
-        !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_upload_nonce'])), 'edd_bulk_lite_upload')
-    ) {
-        wp_send_json_error(['message' => 'Invalid nonce']);
+
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+
+    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- handed to wp_handle_upload() which validates it.
+    $uploaded_files = $_FILES['edd_files'];
+    $protect        = edd_bulk_lite_protect_originals_enabled();
+    $file_urls      = [];
+    $errors         = [];
+
+    if ( $protect && function_exists( 'edd_create_protection_files' ) ) {
+        edd_create_protection_files();
     }
 
-    $uploaded_files = (isset($_FILES['edd_files']) && is_array($_FILES['edd_files']))
-    ? (function($f) {
-        array_walk_recursive($f, function(&$v) {
-            $v = sanitize_text_field($v);
-        });
-        return $f;
-    })(wp_unslash($_FILES['edd_files']))
-    : [];
-
-
-
-    $file_urls = [];
-
-    foreach ($uploaded_files['name'] as $key => $filename) {
+    foreach ( array_keys( $uploaded_files['name'] ) as $key ) {
         $file = [
-            'name'     => $uploaded_files['name'][$key],
-            'type'     => $uploaded_files['type'][$key],
-            'tmp_name' => $uploaded_files['tmp_name'][$key],
-            'error'    => $uploaded_files['error'][$key],
-            'size'     => $uploaded_files['size'][$key],
+            'name'     => sanitize_file_name( wp_unslash( $uploaded_files['name'][ $key ] ) ),
+            'type'     => $uploaded_files['type'][ $key ],
+            'tmp_name' => $uploaded_files['tmp_name'][ $key ],
+            'error'    => $uploaded_files['error'][ $key ],
+            'size'     => $uploaded_files['size'][ $key ],
         ];
 
-        $upload = wp_handle_upload($file, ['test_form' => false]);
+        // Only images and videos are accepted, checked on the real file contents.
+        $check = wp_check_filetype_and_ext( $file['tmp_name'], $file['name'] );
+        $mime  = $check['type'] ?: '';
+        if ( strpos( $mime, 'image/' ) !== 0 && strpos( $mime, 'video/' ) !== 0 ) {
+            $errors[] = $file['name'] . ': only image and video files are allowed.';
+            continue;
+        }
 
-        if (isset($upload['url']) && !isset($upload['error'])) {
-            $file_path = $upload['file'];
-            $attachment = [
+        if ( $protect ) {
+            add_filter( 'upload_dir', 'edd_set_upload_dir' );
+        }
+        $upload = wp_handle_upload( $file, [ 'test_form' => false ] );
+        if ( $protect ) {
+            remove_filter( 'upload_dir', 'edd_set_upload_dir' );
+        }
+
+        if ( empty( $upload['file'] ) || isset( $upload['error'] ) ) {
+            $errors[] = $file['name'] . ': ' . ( $upload['error'] ?? 'upload failed.' );
+            edd_bulk_lite_log( 'File upload failed: ' . ( $upload['error'] ?? 'unknown' ) );
+            continue;
+        }
+
+        $file_path     = $upload['file'];
+        $is_video      = strpos( $upload['type'], 'video/' ) === 0;
+        $title         = preg_replace( '/\.[^.]+$/', '', basename( $file_path ) );
+        $attachment_id = wp_insert_attachment(
+            [
                 'guid'           => $upload['url'],
                 'post_mime_type' => $upload['type'],
-                'post_title'     => preg_replace('/\.[^.]+$/', '', basename($file_path)),
+                'post_title'     => $title,
                 'post_content'   => '',
                 'post_status'    => 'inherit',
-            ];
-            $attachment_id = wp_insert_attachment($attachment, $file_path);
+            ],
+            $file_path,
+            0,
+            true
+        );
 
-            if (!is_wp_error($attachment_id)) {
-                require_once(ABSPATH . 'wp-admin/includes/image.php');
-                $attach_data = wp_generate_attachment_metadata($attachment_id, $file_path);
-                wp_update_attachment_metadata($attachment_id, $attach_data);
-                $attachment_url = wp_get_attachment_url($attachment_id);
+        if ( is_wp_error( $attachment_id ) ) {
+            wp_delete_file( $file_path );
+            $errors[] = $file['name'] . ': failed to add file to the Media Library.';
+            continue;
+        }
 
-                if ($attachment_url) {
-                    $resized_images = edd_bulk_lite_upload_generate_resized_images($file_path);
+        // Keep the original untouched: no "-scaled" swap, and no sub-sizes
+        // inside the protected folder (they'd be unreachable anyway).
+        $no_threshold = '__return_false';
+        $no_subsizes  = '__return_empty_array';
+        add_filter( 'big_image_size_threshold', $no_threshold );
+        if ( $protect ) {
+            add_filter( 'intermediate_image_sizes_advanced', $no_subsizes );
+        }
+        $metadata = wp_generate_attachment_metadata( $attachment_id, $file_path );
+        remove_filter( 'big_image_size_threshold', $no_threshold );
+        remove_filter( 'intermediate_image_sizes_advanced', $no_subsizes );
+        wp_update_attachment_metadata( $attachment_id, $metadata );
 
-                    $thumbnail_url = $resized_images['thumbnail'] ?? '';
-                    $scaled_url = $resized_images['scaled'] ?? $attachment_url; // Default to original if scaling fails
-                    $file_content = '';
-                    if (strpos($file['type'], 'video') !== false) {
-                        $file_size_mb = round(filesize($file_path) / 1048576, 2); // File size in MB
-                        $file_content = "[stockvideoembed src='{$scaled_url}' length='{VIDEO_LENGTH}' size='{$file_size_mb}' res='1920x1080']";
-                    }
+        $original_url  = $upload['url'];
+        $thumbnail_url = '';
+        $preview_url   = '';
+        $content       = '';
+        $previews      = [];
 
-                    $file_urls[] = [
-                        'original' => $attachment_url, 
-                        'thumbnail' => $thumbnail_url,
-                        'scaled' => $scaled_url,
-                        'title' => sanitize_text_field(preg_replace('/\.[^.]+$/', '', basename($file_path))),
-                        'content' => $file_content,
-                    ];
-                } else {
-                    wp_send_json_error('Failed to get the attachment URL.');
-                  	if (get_option('edd_bulk_lite_uploader_php_debugging') === 'on') {
-                        edd_bulk_lite_debug_log('Failed to get the attachment URL.');
-                    }
-                }
-            } else {
-                wp_send_json_error('Failed to add file to Media Library.');
-              	if (get_option('edd_bulk_lite_uploader_php_debugging') === 'on') {
-                    edd_bulk_lite_debug_log('Failed to add file to Media Library.');
-                }
+        if ( $is_video ) {
+            $previews    = edd_bulk_lite_upload_generate_video_previews( $file_path );
+            $preview_url = isset( $previews['preview'] ) ? edd_bulk_lite_path_to_url( $previews['preview'] ) : '';
+            $poster_url  = isset( $previews['poster'] ) ? edd_bulk_lite_path_to_url( $previews['poster'] ) : '';
+            // Poster frame doubles as thumbnail + featured image.
+            $thumbnail_url = $poster_url;
+
+            // Without protection the original itself is the (public) preview,
+            // which matches the plugin's previous behaviour.
+            if ( ! $preview_url && ! $protect ) {
+                $preview_url = $original_url;
+            }
+
+            if ( $preview_url ) {
+                $length  = $metadata['length_formatted'] ?? '';
+                $res     = ( ! empty( $metadata['width'] ) && ! empty( $metadata['height'] ) ) ? $metadata['width'] . 'x' . $metadata['height'] : '';
+                $size_mb = round( filesize( $file_path ) / MB_IN_BYTES, 2 );
+                $content = sprintf(
+                    "[stockvideoembed src='%s' length='%s' size='%s' res='%s']",
+                    esc_url_raw( $preview_url ),
+                    esc_attr( $length ),
+                    esc_attr( $size_mb ),
+                    esc_attr( $res )
+                );
             }
         } else {
-            wp_send_json_error('File upload failed: ' . $upload['error']);
-          	if (get_option('edd_bulk_lite_uploader_php_debugging') === 'on') {
-                edd_bulk_lite_debug_log('File upload failed: ' . $upload['error']);
+            $previews = edd_bulk_lite_upload_generate_resized_images( $file_path ) ?: [];
+            if ( isset( $previews['thumbnail'] ) ) {
+                $thumbnail_url = edd_bulk_lite_path_to_url( $previews['thumbnail'] );
+            }
+            if ( isset( $previews['preview'] ) ) {
+                $preview_url = edd_bulk_lite_path_to_url( $previews['preview'] );
+            } elseif ( ! $protect ) {
+                $preview_url = $original_url;
             }
         }
+
+        // Track the public preview files against the original so they can be
+        // found again later (S3 cleanup, batch rollback).
+        update_post_meta( $attachment_id, '_edd_bulk_previews', $previews );
+        // Fingerprint used for duplicate detection at import time.
+        update_post_meta( $attachment_id, '_edd_bulk_file_hash', md5_file( $file_path ) );
+
+        $file_urls[] = [
+            'attachment_id' => $attachment_id,
+            'original'      => $original_url,
+            'thumbnail'     => $thumbnail_url,
+            'preview'       => $preview_url,
+            'protected'     => $protect,
+            'type'          => $is_video ? 'video' : 'image',
+            'title'         => sanitize_text_field( $title ),
+            'content'       => $content,
+        ];
     }
 
-    wp_send_json_success(['files' => $file_urls]);
+    if ( empty( $file_urls ) ) {
+        wp_send_json_error( [ 'message' => implode( ' ', $errors ) ?: 'Upload failed.' ] );
+    }
+
+    wp_send_json_success( [ 'files' => $file_urls, 'errors' => $errors ] );
 }
-add_action('wp_ajax_edd_bulk_lite_upload_handle_file_uploads', 'edd_bulk_lite_upload_handle_file_uploads_callback');
-
-function edd_bulk_lite_upload_delete_file() {
-    if (!current_user_can('manage_options')) {
-        wp_send_json_error(['message' => 'You are not authorized to perform this action.']);
-    }
-    if (
-        !isset($_POST['edd_bulk_lite_upload_nonce']) ||
-        !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_upload_nonce'])), 'edd_bulk_lite_upload')
-    ) {
-        wp_send_json_error(['message' => 'Invalid nonce.']);
-    }
-    
-    if (!isset($_POST['file_path'])) {
-        wp_send_json_error(['message' => 'No file path provided.']);
-    }
-
-    $file_path = isset($_POST['file_path']) ? sanitize_text_field(wp_unslash($_POST['file_path'])) : '';
-    $absolute_path = ABSPATH . ltrim($file_path, '/'); // Normalize the file path
-
-    if (!file_exists($absolute_path)) {
-        wp_send_json_error(['message' => 'File not found.']);
-    }
-
-    $meta_value = str_replace(WP_CONTENT_DIR . '/', '', $absolute_path);
-    $args = [
-        'post_type'   => 'attachment',
-        'meta_query'  => [
-            [
-                'key'   => '_wp_attached_file',
-                'value' => $meta_value,
-            ],
-        ],
-        'fields'      => 'ids', // Only return IDs
-        'numberposts' => 1,     // We only need one result
-    ];
-    $attachment_ids = get_posts($args);
-
-    $attachment_id = !empty($attachment_ids) ? $attachment_ids[0] : null;
-
-
-    $dir = pathinfo($absolute_path, PATHINFO_DIRNAME);
-    $basename = pathinfo($absolute_path, PATHINFO_FILENAME);
-    $ext = pathinfo($absolute_path, PATHINFO_EXTENSION);
-
-    foreach (glob("{$dir}/{$basename}*.$ext") as $file) {
-        if (!wp_delete_file($file)) {
-            wp_send_json_error(['message' => "Failed to delete file: {$file}."]);
-        }
-    }
-
-    if ($attachment_id) {
-        wp_delete_attachment($attachment_id, true);
-    }
-
-    wp_send_json_success(['message' => 'File and associated data deleted successfully.']);
-}
-add_action('wp_ajax_edd_bulk_lite_upload_delete_file', 'edd_bulk_lite_upload_delete_file');
-
-
-?>
+add_action( 'wp_ajax_edd_bulk_lite_upload_handle_file_uploads', 'edd_bulk_lite_upload_handle_file_uploads_callback' );

@@ -4,11 +4,13 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+// phpcs:disable WordPress.Security.NonceVerification.Missing -- every AJAX handler in this file calls edd_bulk_lite_verify_ajax_request() (capability + nonce) before reading $_POST.
+
 function edd_bulk_lite_upload_admin_page() {
     // Add the main menu item
-    add_menu_page(
-        'EDD Bulk Uploader & Importer', // Page title
-        'EDD Bulk Uploader & Importer', // Menu title
+    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_menu_page(
+        'AO Bulk Uploader', // Page title
+        'AO Bulk Uploader', // Menu title
         'manage_options', // Capability
         'edd-bulk-uploader', // Menu slug
         'edd_bulk_lite_upload_page_content', // Callback function
@@ -17,7 +19,7 @@ function edd_bulk_lite_upload_admin_page() {
     );
 
     // Add the first submenu item (Dashboard)
-    add_submenu_page(
+    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_submenu_page(
         'edd-bulk-uploader',
         'Dashboard',
         'Dashboard',
@@ -96,8 +98,8 @@ function edd_bulk_lite_upload_page_content() {
         // Send email if no errors
         if (!$error) {
             $to = 'hello@aodigital.com.au';
-            $subject_line = "EDD Bulk Uploader Free ({$radio}) from " . site_url();
-            $headers = ['Content-Type: text/html; charset=UTF-8'];
+            $subject_line = "AO Bulk Uploader Free ({$radio}) from " . site_url();
+            $headers = ['Content-Type: text/html; charset=UTF-8', 'Reply-To: ' . $name . ' <' . $email . '>'];
             $body = "<h3>Details</h3>
                      <p><strong>Name:</strong> {$name}</p>
                      <p><strong>Email:</strong> {$email}</p>
@@ -128,17 +130,13 @@ function edd_bulk_lite_upload_page_content() {
     
     ?>
     <div class="edd-bulk-intro-container">
-        <h1 class="edd-bulk-intro-heading">Bulk Uploader & Importer for Easy Digital Downloads Lite</h1>
+        <h1 class="edd-bulk-intro-heading">AO Digital Bulk Uploader &amp; Importer for Easy Digital Downloads</h1>
         <p class="edd-bulk-intro-text">
-            This lite version of the Bulk Uploader & Importer for Easy Digital Downloads is designed to streamline the process of managing digital products. With powerful tools for bulk uploading images and videos, it allows you to efficiently add or remove tags and categories, update pricing, and process bulk imports to create new download items in your store. 
+            This plugin is designed to streamline the process of managing digital products. With powerful tools for bulk uploading images and videos, it allows you to efficiently add or remove tags and categories, update pricing, and process bulk imports to create new download items in your store. 
         </p>
         <p class="edd-bulk-intro-text">
             The plugin also integrates seamlessly with the Amazon S3 extension for Easy Digital Downloads, enabling you to upload digital products directly to your S3 bucket for secure storage and management.
         </p>
-        <p class="edd-bulk-intro-text">
-            For users looking to unlock advanced features, the premium version is available for purchase at <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">this link</a>. The premium version includes capabilities such as image renaming, automatic tag extraction from metadata, watermarking, and AI-powered content creation tools using external APIs like Google Vision and OpenAI, with even more features planned for future updates.
-        </p>
-
         <div class="edd-bulk-intro-buttons">
             <a href="<?php echo esc_url(admin_url('edit.php?post_type=download')); ?>" class="edd-bulk-button">View My Download Items</a>
             <a href="<?php echo esc_url(admin_url('admin.php?page=bulk-upload-image-video')); ?>" class="edd-bulk-button">Bulk Upload Images & Video</a>
@@ -147,13 +145,8 @@ function edd_bulk_lite_upload_page_content() {
     </div>
 
 
+    <?php edd_bulk_lite_upsell_panel(); ?>
     <div class="halfWidthColLeft">
-    <div class="edd-plugin-sound-check">
-        <p>
-            Unlock the full potential of your workflow with the premium version! Gain access to advanced features like automated tag generation, AI-powered title and description creation, image watermarking, metadata extraction, and more. Don't miss out on the tools that can save you time and elevate your digital product management. 
-            <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank" style="font-weight: bold; color: #0073aa;">Upgrade to the premium version today</a> and take your productivity to the next level!
-        </p>
-    </div>
     <div class="edd-plugin-sound-check">
     <h2 class="edd-plugin-sound-check-heading">Plugin Sound Check</h2>
     <p class="edd-plugin-sound-check-description">
@@ -163,116 +156,43 @@ function edd_bulk_lite_upload_page_content() {
 
         <div class="edd-sound-check-list">
             <?php
-            // Helper function to generate a check result
-            function generate_check($condition, $success_message, $failure_message) {
-                $icon = $condition ? '&#10003;' : '&#10007;';
-                $status_class = $condition ? 'success' : 'fail';
-                $message = $condition ? $success_message : $failure_message;
+    $memory_to_bytes = static function ( $value ) {
+        return wp_convert_hr_to_bytes( (string) $value );
+    };
+    $checks = [];
 
-                return "<div class='edd-sound-check-item $status_class'>
-                            <span class='check-icon'>$icon</span> $message
-                        </div>";
-            }
+    $checks[] = [ version_compare( PHP_VERSION, '8.0', '>=' ), 'PHP version ' . PHP_VERSION . ' is compatible.', 'PHP version ' . PHP_VERSION . ' detected. This plugin requires PHP 8 or higher.' ];
 
-            // PHP version check
-            $php_version = PHP_VERSION;
-            echo wp_kses(
-                generate_check(
-                    version_compare($php_version, '8.0', '>='),
-                    "PHP version $php_version is compatible.",
-                    "PHP version $php_version detected. This plugin requires PHP 8 or higher. It might not work reliably on older versions."
-                ),
-                array(
-                    'div' => array('class' => array()),
-                    'span' => array('class' => array()),
-                    // You can expand the allowed tags and attributes as needed.
-                )
-            );
+    $memory_limit = ini_get( 'memory_limit' );
+    $checks[]     = [ (int) $memory_limit === -1 || $memory_to_bytes( $memory_limit ) >= 256 * MB_IN_BYTES, "Memory limit of $memory_limit is sufficient. Recommended 512M+.", "Memory limit of $memory_limit is low. Recommended 512M+." ];
+
+    $post_max = ini_get( 'post_max_size' );
+    $checks[] = [ $memory_to_bytes( $post_max ) >= 128 * MB_IN_BYTES, "post_max_size of $post_max is sufficient. Recommended 256M+.", "post_max_size of $post_max is low. Recommended 256M+." ];
+
+    $upload_max = ini_get( 'upload_max_filesize' );
+    $checks[]   = [ $memory_to_bytes( $upload_max ) >= 64 * MB_IN_BYTES, "upload_max_filesize of $upload_max is sufficient.", "upload_max_filesize of $upload_max is low. Adjust based on the size of your files." ];
+
+    $max_exec = (int) ini_get( 'max_execution_time' );
+    $checks[] = [ $max_exec === 0 || $max_exec >= 300, "max_execution_time of $max_exec seconds is sufficient.", "max_execution_time of $max_exec seconds is low. Recommended 300+ seconds." ];
+
+    $image_editor = _wp_image_editor_choose( [ 'mime_type' => 'image/jpeg' ] );
+    $checks[]     = [ (bool) $image_editor, 'Image library available (' . ( $image_editor === 'WP_Image_Editor_Imagick' ? 'Imagick' : 'GD' ) . ') for preview images.', 'No image library (Imagick or GD) is available. Preview images cannot be created.' ];
 
 
-            // Memory limit check
-            $memory_limit = ini_get('memory_limit');
-            $memory_limit_bytes = intval($memory_limit) * (stripos($memory_limit, 'G') ? 1024 ** 3 : (stripos($memory_limit, 'M') ? 1024 ** 2 : 1));
-
-            echo wp_kses(
-                generate_check(
-                    $memory_limit_bytes >= 256 * 1024 * 1024,
-                    "Memory limit of $memory_limit is sufficient. Minimum 256M+.",
-                    "Memory limit of $memory_limit is insufficient. Minimum 256M+. Large jobs may fail."
-                ),
-                array(
-                    'div' => array('class' => array()),
-                    'span' => array('class' => array()),
-                )
-            );
 
 
-            // post_max_size check
-            $post_max_size = ini_get('post_max_size');
-            $post_max_size_bytes = intval($post_max_size) * (stripos($post_max_size, 'G') ? 1024 ** 3 : (stripos($post_max_size, 'M') ? 1024 ** 2 : 1));
+    $server   = isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
+    $is_nginx = stripos( $server, 'nginx' ) !== false;
+    $checks[] = [ ! $is_nginx, 'Your web server honours .htaccess, so protected original files are blocked from direct download.', 'Your server runs nginx, which ignores .htaccess. Add a rule denying access to /wp-content/uploads/edd/ so protected original files can\'t be downloaded directly (see the Easy Digital Downloads docs).' ];
 
-            echo wp_kses(
-                generate_check(
-                    $post_max_size_bytes >= 128 * 1024 * 1024,
-                    "post_max_size of $post_max_size is sufficient. Minimum 128M+.",
-                    "post_max_size of $post_max_size is insufficient. Minimum 128M+. Large jobs may fail."
-                ),
-                array(
-                    'div' => array('class' => array()),
-                    'span' => array('class' => array()),
-                )
-            );
-
-
-            // upload_max_filesize check
-            $upload_max_filesize = ini_get('upload_max_filesize');
-            $upload_max_filesize_bytes = intval($upload_max_filesize) * (stripos($upload_max_filesize, 'G') ? 1024 ** 3 : (stripos($upload_max_filesize, 'M') ? 1024 ** 2 : 1));
-
-            echo wp_kses(
-                generate_check(
-                    $upload_max_filesize_bytes >= 64 * 1024 * 1024,
-                    "upload_max_filesize of $upload_max_filesize is sufficient.",
-                    "upload_max_filesize of $upload_max_filesize is insufficient. Recommend at least 64M."
-                ),
-                array(
-                    'div' => array('class' => array()),
-                    'span' => array('class' => array()),
-                )
-            );
-
-
-            // max_execution_time check
-            $max_execution_time = ini_get('max_execution_time');
-
-            echo wp_kses(
-                generate_check(
-                    $max_execution_time >= 300,
-                    "max_execution_time of $max_execution_time seconds is sufficient. Increase if needed for large batches.",
-                    "max_execution_time of $max_execution_time seconds is insufficient. Recommended 300+ seconds. Large jobs may fail."
-                ),
-                array(
-                    'div' => array('class' => array()),
-                    'span' => array('class' => array()),
-                )
-            );
-
-
-            // PHP Imagick extension check
-            $php_imagick_installed = extension_loaded('imagick');
-
-            echo wp_kses(
-                generate_check(
-                    $php_imagick_installed,
-                    "PHP Imagick extension is available. Used for image crunching.",
-                    "PHP Imagick extension is not available. Image scaling may not work."
-                ),
-                array(
-                    'div' => array('class' => array()),
-                    'span' => array('class' => array()),
-                )
-            );
-
-
+    foreach ( $checks as $check ) {
+        printf(
+            '<div class="edd-sound-check-item %1$s"><span class="check-icon">%2$s</span> %3$s</div>',
+            esc_attr( $check[0] ? 'success' : 'fail' ),
+            $check[0] ? '&#10003;' : '&#10007;',
+            esc_html( $check[0] ? $check[1] : $check[2] )
+        );
+    }
             ?>
         </div>
     </div>
@@ -333,10 +253,10 @@ function edd_bulk_lite_upload_page_content() {
 
 // Add submenu item under the main admin page
 function edd_bulk_lite_upload_add_uploader_submenu() {
-    add_submenu_page(
-        'edd-bulk-uploader',            
-        'EDD Bulk Image & Video Uploader',          
-        'EDD Bulk Image & Video Uploader',         
+    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_submenu_page(
+        'edd-bulk-uploader',
+        'Bulk Upload Images & Video',
+        'Bulk Upload',         
         'manage_options',                
         'bulk-upload-image-video',         
         'edd_bulk_lite_upload_media_uploader_page'  
@@ -348,57 +268,9 @@ function edd_bulk_lite_upload_media_uploader_page() {
 
        ?>
     <div class="eddBulkwrap">
-        <h1>EDD Bulk Image and Video Uploader and Importer Lite</h1>
+        <h1>Bulk Upload Images &amp; Video</h1>
         
-        <div id="google-vision-image-options" class="lockedForPremiumSection">
-            <p style="text-align: center;">
-                Advanced API tools for content creation, including automated tag generation, title creation, and description generation (with more features coming soon), are available in the premium version of this plugin. 
-                <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to unlock these powerful tools.
-            </p>
-
-            
-            <?php if (
-                get_option('edd_bulk_lite_auto_image_tagging', 'off') === 'on' || 
-                get_option('edd_bulk_lite_auto_image_titles', 'off') === 'on' ||
-                get_option('edd_bulk_lite_auto_image_description', 'off') === 'on') :
-            ?>
-                <h3>Advanced Image Inspection Tools</h3>
-                <div id="vision-hints-section">
-                    <label for="vision-hints">Image Content Hints</label>
-                    <input type="text" name="vision-hints" id="google-vision-hints" />
-                </div>
-                        
-                <?php if (get_option('edd_bulk_lite_auto_image_tagging', 'off') === 'on') : ?>         
-                    <div id="auto-tagging-area">
-                        <button id="generate-tags-button" class="button button-secondary" disabled>
-                            Generate Additonal Tags
-                        </button>           
-                    </div>
-                <?php endif; ?>
-                
-                <?php if (get_option('edd_bulk_lite_auto_image_titles', 'off') === 'on') : ?>          
-                    <div id="auto-title-area">
-                        <button id="generate-titles-button" class="button button-secondary" disabled>
-                            Automatically Generate Titles
-                        </button>           
-                    </div>
-
-                <?php endif; ?>
-                <?php if (get_option('edd_bulk_lite_auto_image_description', 'off') === 'on') : ?>         
-                    <div id="auto-description-area">
-                        <button id="generate-descriptions-button" class="button button-secondary" disabled>
-                            Automatically Generate Descriptive Content
-                        </button>           
-                    </div>
-                <?php endif; ?>
-
-                <p>
-                    <strong>Note:</strong> Advanced content generation features, including automatic tag extraction, AI-powered titles, and descriptions using external APIs like Google Vision and OpenAI, are only available in the premium version of this plugin. 
-                    <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to unlock these powerful tools.
-                </p>
-
-            <?php endif ?>
-        </div>
+        <?php edd_bulk_lite_upsell_panel(); ?>
         
 
         <div id="edd-upload-area">
@@ -472,10 +344,10 @@ function edd_bulk_lite_upload_media_uploader_page() {
 
 // Add submenu item under the main admin page
 function edd_bulk_lite_upload_add_options_submenu() {
-    add_submenu_page(
+    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_submenu_page(
         'edd-bulk-uploader',              // Parent slug
         'Bulk Uploader Options',          // Page title
-        'Bulk Uploader Options',          // Menu title
+        'Options',                        // Menu title
         'manage_options',                 // Capability
         'bulk-upload-options',          // Menu slug
         'edd_bulk_lite_upload_options_page'  // Callback function
@@ -494,8 +366,9 @@ function edd_bulk_lite_upload_options_page() {
 
     ?>
     <div class="eddBulkwrap">
-        <h1>EDD Bulk Uploader & Importer Lite Options</h1>
-        <p>This page provides settings related to bulk uploads, content and file manipulation and creation.  Some of the more advanced options require the premium version of the plugin which can be purchased <a target="_blank"href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/">here</a></p>       
+        <h1>Bulk Uploader Options</h1>
+        <p>Settings for bulk uploads, storage and importing.</p>
+        <?php edd_bulk_lite_upsell_panel(); ?>       
         <form method="post" action="">
             <div class="edd-bulk-option-sections-containers">
                 <h2>Basic Settings</h2>
@@ -608,276 +481,91 @@ function edd_bulk_lite_upload_options_page() {
                 
             </div>
 
-            <p style="text-align: center;">
-                Unlock the full potential of your workflow with the premium version! Gain access to advanced features like automated tag generation, AI-powered title and description creation, image watermarking, metadata extraction, and more. Don't miss out on the tools that can save you time and elevate your digital product management. 
-                <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank" style="font-weight: bold; color: #0073aa;">Upgrade to the premium version today</a> and take your productivity to the next level!
-            </p>
-
-            <div class="edd-bulk-option-sections-containers lockedForPremiumSection">
-                <h2>Advanced Options</h2>
-                <p>
-                    Advanced features such as image renaming, automatic tag extraction, and watermarking are only available in the premium version of this plugin. 
-                    <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to access these tools.
-                </p>
-
-                <div class="halfWidthColLeft">
-                    <table class="form-table">
-                        <div id="edd-bulk-upload-options">
-
-                            <tr>
-                                <th scope="row">
-                                    <label for="enable-image-renaming">Enable Image Renaming</label>
-                                </th>
-                                <td>
-                                    <label class="switch">
-                                        <input
-                                            disabled
-                                            type="checkbox"
-                                            id="enable-image-renaming"
-                                            name="enable-image-renaming"
-                                        />
-                                        <span class="slider round"></span>
-                                    </label>
-                                        
-                                </td>
-                                <td>
-                                    <p>
-                                            The image renaming feature is only available in the premium version of this plugin. 
-                                            <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to unlock this functionality.
-                                    </p>
-                                </td>
-                            </tr>
-
-
-                        </div>
-                    </table> 
-                    <p>Image Renaming (Premium Feature) will rename your upload to the text prefix chosen, and '_' and a random 7 character alphanumeric string before it hits the WordPress uploads</p>
-                    <table class="form-table">
-                        <tr>
-                            <th scope="row">
-                                <label for="extract_metadata_toggle">Metadata Tag Extraction</label>
-                            </th>
-                            <td>
-                                <label class="switch">
-                                    <input
-                                        disabled
-                                        type="checkbox"
-                                        id="extract_metadata_toggle"
-                                        name="extract_metadata_toggle"
-                                    />
-                                    <span class="slider round"></span>
-                                </label>
-                            </td>
-                            <td>
-                                <p>
-                                    The automatic image metadata tag extraction feature is only available in the premium version of this plugin. 
-                                    <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to access this advanced functionality.
-                                </p>
-                            </td>
-                        </tr>
-                    </table>
-                </div>
-                <div class="halfWidthColRight">
-                    <table class="form-table">
-                        <div id="edd-watermark-options">
-                            <tr>
-                                <th scope="row">
-                                    <label for="enable-image-renaming">Enable Watermarking with Imagick</label>
-                                </th>
-                                <td>                    
-                                        <label class="switch">
-                                            <input
-                                                type="checkbox"
-                                                id="enable-watermarking"
-                                                disabled
-                                            />
-                                            <span class="slider round"></span>
-                                        </label>                                
-                                        
-                                </td>
-                                <td>
-                                    
-                                    <p>
-                                            The image watermarking feature is only available in the premium version of this plugin. 
-                                            <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to enable this feature.
-                                    </p>
-                                </td>
-                            </tr>
-                        </div>
-
-                    </table>
-                    <p>Watermarking currently orks best with a 1920px by 1920px pre made watermark image that will be scaled to the largest parameter (height or width) and overlayed onto the preview images.  Occurs once off on upload and cannot be retriggered using thumbnail regeneration (yet).  More options coming in future releases</p>
-                      
-                </div>  
-                <div class="clearFix">&nbsp</div>         
-            </div>
-
-            <div class="edd-bulk-option-sections-containers lockedForPremiumSection">
-                <h2>API Settings</h2>
-                <p>
-                    Advanced AI and external API features for content automation, including tag generation, title creation, and descriptive text generation, are only available in the premium version of this plugin. 
-                    <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to unlock these powerful tools.
-                </p>
-
-                <div class="halfWidthColLeft">
-                    <h3>API Keys</h3>
-                    <table class="form-table">
-                        <tr>
-                            <th scope="row">
-
-                                <label for="google_vision_api_key">Google API Key</label>
-                                
-                            </th>
-                            <td>
-                                <input
-                                    type="text"
-                                    id="google_vision_api_key"
-                                    name="google_vision_api_key"
-                                    class="regular-text"
-                                    disabled
-                                />
-                                <button 
-                                    disabled 
-                                      type="submit" 
-                                      name="save_google_vision_key" 
-                                      class="button button-primary">Save Key</button>
-                                <button
-                                    disabled
-                                      type="button"
-                                      id="test_google_vision_key"
-                                      class="button"
-                                  >
-                                      Test Key
-                                  </button>
-                                  <button
-                                    disabled
-                                      type="button"
-                                      id="clear_google_vision_key"
-                                      class="button button-danger"
-                                  >
-                                      Clear Key
-                                  </button>
-                                <p>
-                                    The Google Vision API features, including automated tag generation based on image content, are only available in the premium version of this plugin. 
-                                    <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to access this functionality.
-                                </p>
-
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">
-                                <label for="openai_api_key">OpenAI API Key</label>
-                            </th>
-                            <td>
-                                <input
-                                    type="text"
-                                    id="openai_api_key"
-                                    name="openai_api_key"
-                                    disabled
-                                    class="regular-text"
-                                />
-                                <button
-                                    disabled
-                                    type="submit" 
-                                    name="save_openai_key" 
-                                    class="button button-primary">Save Key</button>
-                                <button
-                                    disabled
-                                    type="button"
-                                    id="test_openai_key"
-                                    class="button"
-                                    >
-                                    Test Key
-                                </button>
-                                <button
-                                    disabled
-                                    type="button"
-                                    id="clear_openai_key"
-                                    class="button button-danger"
-                                    >
-                                    Clear Key
-                                </button>
-                                <p>
-                                    The OpenAI-powered features, including title creation, descriptive text generation, and advanced tag suggestions, are only available in the premium version of this plugin. 
-                                    <a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank">Upgrade to the premium version</a> to unlock these AI-driven tools.
-                                </p>
-
-                              </p>
-                            </td>
-                        </tr>
-                    </table>
-                </div>
-                <div class="halfWidthColRight">
-                    <h3>Auto Image Tagging, Titles and Content</h3>
-                    <table class="form-table">    
+            <div class="edd-bulk-option-sections-containers">
+                <h2>Storage &amp; Import</h2>
+                <table class="form-table">
                     <tr>
-                        <th scope="row">
-                            <label for="auto_image_tagging">Automatic Image Tag Generation via Vision API</label>
-                        </th>
+                        <th scope="row"><label for="edd_bulk_protect_originals">Protect original files</label></th>
                         <td>
                             <label class="switch">
-                                <input
-                                    type="checkbox"
-                                    id="auto_image_tagging"
-                                    name="auto_image_tagging"
-                                    disabled
-                                />
+                                <input type="checkbox" id="edd_bulk_protect_originals" class="edd-bulk-setting-toggle" data-setting="protect_originals" <?php checked( get_option( 'edd_bulk_lite_upload_protect_originals', 'on' ), 'on' ); ?> />
                                 <span class="slider round"></span>
                             </label>
                         </td>
-                        <td>
-                            <span>Uses Google Vision to check the image contents and return tags relating to what is in the images.</span>
-                        </td>
-                    </tr>
-                    
-                    <tr>
-                        <th scope="row">
-                            <label for="auto_image_titles">Automatic Image Title Generation via Vision API & OpenAI (in testing)</label>
-                        </th>
-                        <td>
-                            <label class="switch">
-                                <input
-                                    type="checkbox"
-                                    id="auto_image_titles"
-                                    name="auto_image_titles"
-                                    disabled
-                                />
-                                <span class="slider round"></span>
-                            </label>
-                        </td>
-                        <td>
-                            <span>Uses a combination of Google Vision & OpenAI to generate titles based on the content of the image and tags.</span>
-                        </td>
+                        <td><span>Stores the full-resolution original (the file customers pay for) in Easy Digital Downloads' protected folder, so it can only be downloaded through a purchase link. Only the thumbnail and preview are public. Strongly recommended.</span></td>
                     </tr>
                     <tr>
-                        <th scope="row">
-                            <label for="auto_image_description">Automatic Image Description Generation via Vision API & OpenAI (under development)</label>
-                        </th>
+                        <th scope="row"><label for="edd_bulk_import_status">Status for imported items</label></th>
+                        <td>
+                            <select id="edd_bulk_import_status" class="edd-bulk-setting-select" data-setting="import_status">
+                                <option value="draft" <?php selected( get_option( 'edd_bulk_lite_upload_import_status', 'draft' ), 'draft' ); ?>>Draft</option>
+                                <option value="publish" <?php selected( get_option( 'edd_bulk_lite_upload_import_status', 'draft' ), 'publish' ); ?>>Published</option>
+                            </select>
+                        </td>
+                        <td><span>Items with no price are always imported as drafts, so nothing goes live by accident.</span></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="edd_bulk_skip_duplicates">Skip duplicate files</label></th>
                         <td>
                             <label class="switch">
-                                <input 
-                                    type="checkbox"
-                                    id="auto_image_description"
-                                    name="auto_image_description"
-                                    disabled
-                                />
+                                <input type="checkbox" id="edd_bulk_skip_duplicates" class="edd-bulk-setting-toggle" data-setting="skip_duplicates" <?php checked( get_option( 'edd_bulk_lite_upload_skip_duplicates', 'on' ), 'on' ); ?> />
                                 <span class="slider round"></span>
                             </label>
                         </td>
+                        <td><span>When importing, skip any file that is identical to one already sold as a download in your store.</span></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Protect existing files</th>
                         <td>
-                            <span>Uses a combination of Google Vision & OpenAI to generate descriptions based on the content of the image and tags.</span>
+                            <button type="button" class="button" id="edd-bulk-protect-scan">Scan</button>
+                            <button type="button" class="button button-primary" id="edd-bulk-protect-run" style="display:none;">Protect files</button>
+                        </td>
+                        <td>
+                            <span>Items imported before version 1.0.2 kept their original file in the public uploads folder (and large photos delivered a 1920px copy instead of the original). This moves each original into the protected folder, points the item at the full-resolution file, and removes the public un-watermarked copies. Existing customers' download links keep working. Back up your site first.</span>
+                            <p id="edd-bulk-protect-status" aria-live="polite"></p>
                         </td>
                     </tr>
                 </table>
-                </div> 
-                <div class="clearFix">&nbsp</div>                
             </div>
+
         </form>           
     </div>
 
     <?php
 }
 
-require 'admin-page-functions.php';
+/**
+ * A single, dismissible "what the Full version adds" panel, shown only on
+ * this plugin's own pages. Nothing in Lite is locked or disabled; these
+ * features simply aren't part of the free plugin.
+ */
+function edd_bulk_lite_upsell_panel() {
+    if ( get_user_meta( get_current_user_id(), 'edd_bulk_lite_upsell_dismissed', true ) ) {
+        return;
+    }
+    ?>
+    <div class="notice notice-info edd-bulk-lite-upsell" style="margin:15px 0;padding:12px 15px;">
+        <button type="button" class="notice-dismiss edd-bulk-lite-upsell-dismiss"><span class="screen-reader-text">Dismiss this notice.</span></button>
+        <p><strong>More in the Full version</strong></p>
+        <ul style="list-style:disc;margin-left:20px;">
+            <li>Automatic watermarking of preview images (position, size, opacity, tiling)</li>
+            <li>Short video preview clips and poster frames</li>
+            <li>AI-generated titles, descriptions and tags (OpenAI, optional Google Vision)</li>
+            <li>Keyword tags read from your Lightroom / Bridge metadata</li>
+            <li>Automatic file renaming</li>
+        </ul>
+        <p><a href="https://aodigital.com.au/downloads/edd-bulk-uploader-importer-full/" target="_blank" rel="noopener">Learn more about the Full version</a></p>
+    </div>
+    <?php
+}
+
+function edd_bulk_lite_dismiss_upsell_callback() {
+    edd_bulk_lite_verify_ajax_request();
+    update_user_meta( get_current_user_id(), 'edd_bulk_lite_upsell_dismissed', 1 );
+    wp_send_json_success();
+}
+add_action( 'wp_ajax_edd_bulk_lite_dismiss_upsell', 'edd_bulk_lite_dismiss_upsell_callback' );
+
+require_once __DIR__ . '/admin-page-functions.php';
 
 ?>

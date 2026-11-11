@@ -1,229 +1,76 @@
 <?php
+/**
+ * AJAX endpoints behind the options page.
+ *
+ * Shared helpers (safe path resolution, debug log, request verification)
+ * live in includes/helpers.php.
+ */
 
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-// Confirms a URL points at this site's own uploads directory before it's
-// ever handed to download_url(), so these endpoints can't be used to make
-// the server fetch arbitrary internal/external URLs (SSRF).
-function edd_bulk_lite_upload_is_local_upload_url($url) {
-    if (empty($url) || !is_string($url)) {
-        return false;
-    }
-    $uploads_baseurl = untrailingslashit(wp_upload_dir()['baseurl']);
-    $strip_scheme = function ($value) {
-        return preg_replace('#^https?://#i', '', $value);
-    };
-    return strpos($strip_scheme($url), $strip_scheme($uploads_baseurl)) === 0;
+// phpcs:disable WordPress.Security.NonceVerification.Missing -- every AJAX handler in this file calls edd_bulk_lite_verify_ajax_request() (capability + nonce) before reading $_POST.
+
+/**
+ * Simple on/off toggles. Each action maps a POST field to an option.
+ */
+function edd_bulk_lite_toggle_definitions() {
+    return [
+        'edd_bulk_lite_upload_save_s3_storage_toggle'      => [ 'enable_s3_storage', 'edd_bulk_lite_enable_s3_storage', 'S3 Storage' ],
+        'edd_bulk_lite_upload_save_remove_original_toggle' => [ 'remove_original_after_upload', 'edd_bulk_lite_upload_s3_remove_original_after_upload', 'Remove Original File' ],
+        'edd_bulk_lite_upload_update_php_debugging_toggle' => [ 'php_debugging', 'edd_bulk_lite_uploader_php_debugging', 'PHP Debugging' ],
+        'edd_bulk_lite_upload_update_js_debugging_toggle'  => [ 'js_debugging', 'edd_bulk_lite_uploader_js_debugging', 'JS Debugging' ],
+    ];
 }
 
-// Converts a client-supplied uploads URL or absolute filesystem path into a
-// validated absolute path, refusing anything that doesn't resolve to a real
-// file inside the uploads directory (anchored prefix check + realpath
-// containment, to stop path traversal via a crafted URL/path).
-function edd_bulk_lite_upload_resolve_safe_upload_file($url_or_path) {
-    $uploads_dir = wp_upload_dir();
-    $baseurl = untrailingslashit($uploads_dir['baseurl']);
-    $basedir = untrailingslashit($uploads_dir['basedir']);
+function edd_bulk_lite_handle_toggle() {
+    edd_bulk_lite_verify_ajax_request();
 
-    if (empty($url_or_path) || !is_string($url_or_path)) {
-        return false;
+    $action      = isset( $_POST['action'] ) ? sanitize_key( wp_unslash( $_POST['action'] ) ) : '';
+    $definitions = edd_bulk_lite_toggle_definitions();
+    if ( ! isset( $definitions[ $action ] ) ) {
+        wp_send_json_error( [ 'message' => 'Unknown setting.' ] );
+    }
+    [ $field, $option, $label ] = $definitions[ $action ];
+
+    $value = isset( $_POST[ $field ] ) && sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) === 'on' ? 'on' : 'off';
+    update_option( $option, $value );
+
+    if ( $option === 'edd_bulk_lite_enable_s3_storage' && $value === 'off' ) {
+        update_option( 'edd_bulk_lite_upload_s3_remove_original_after_upload', 'off' );
     }
 
-    if (strpos($url_or_path, $baseurl) === 0) {
-        $candidate_path = str_replace($baseurl, $basedir, $url_or_path);
-    } elseif (strpos($url_or_path, $basedir) === 0) {
-        $candidate_path = $url_or_path;
-    } else {
-        return false;
-    }
+    wp_send_json_success( [ 'message' => $label . ' updated to ' . $value . '.' ] );
+}
+foreach ( array_keys( edd_bulk_lite_toggle_definitions() ) as $edd_bulk_lite_toggle_action ) {
+    add_action( 'wp_ajax_' . $edd_bulk_lite_toggle_action, 'edd_bulk_lite_handle_toggle' );
+}
+unset( $edd_bulk_lite_toggle_action );
 
-    $real_path = realpath($candidate_path);
-    $real_basedir = realpath($basedir);
-
-    if ($real_path === false || $real_basedir === false || strpos($real_path, $real_basedir) !== 0) {
-        return false;
-    }
-
-    return $real_path;
+/**
+ * Generic setting save. Each key has its own validator.
+ */
+function edd_bulk_lite_setting_definitions() {
+    return [
+        'protect_originals' => [ 'edd_bulk_lite_upload_protect_originals', static fn( $v ) => $v === 'on' ? 'on' : 'off' ],
+        'import_status'     => [ 'edd_bulk_lite_upload_import_status', static fn( $v ) => $v === 'publish' ? 'publish' : 'draft' ],
+        'skip_duplicates'   => [ 'edd_bulk_lite_upload_skip_duplicates', static fn( $v ) => $v === 'on' ? 'on' : 'off' ],
+    ];
 }
 
-// Option Saving Callbacks
+function edd_bulk_lite_upload_save_setting_callback() {
+    edd_bulk_lite_verify_ajax_request();
 
-function edd_bulk_lite_upload_save_s3_storage_toggle_callback() {
-    if (!current_user_can('manage_options')) {
-        wp_send_json_error(['message' => 'You are not authorized to perform this action.']);
+    $key         = isset( $_POST['setting'] ) ? sanitize_key( wp_unslash( $_POST['setting'] ) ) : '';
+    $definitions = edd_bulk_lite_setting_definitions();
+    if ( ! isset( $definitions[ $key ] ) ) {
+        wp_send_json_error( [ 'message' => 'Unknown setting.' ] );
     }
-    if (
-        !isset($_POST['edd_bulk_lite_upload_nonce']) ||
-        !wp_verify_nonce(
-            sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_upload_nonce'])),
-            'edd_bulk_lite_upload'
-        )
-    ) {
-        wp_send_json_error(['message' => 'Invalid nonce.']);
-    }
+    [ $option, $validate ] = $definitions[ $key ];
+    $value                 = $validate( isset( $_POST['value'] ) ? sanitize_text_field( wp_unslash( $_POST['value'] ) ) : '' );
+    update_option( $option, $value );
 
-    $enable_s3_storage = isset($_POST['enable_s3_storage']) && $_POST['enable_s3_storage'] === 'on' ? 'on' : 'off';
-    update_option('edd_bulk_lite_enable_s3_storage', $enable_s3_storage);
-    if ($enable_s3_storage === 'off') {
-        update_option('edd_bulk_lite_s3_remove_original_after_upload', 'off');
-    }
-    wp_send_json_success(['message' => 'S3 Storage Setting updated to ' . $enable_s3_storage . '.']);
+    wp_send_json_success( [ 'setting' => $key, 'value' => $value ] );
 }
-add_action('wp_ajax_edd_bulk_lite_upload_save_s3_storage_toggle', 'edd_bulk_lite_upload_save_s3_storage_toggle_callback');
-
-function edd_bulk_lite_upload_save_remove_original_toggle_callback() {
-    if (!current_user_can('manage_options')) {
-        wp_send_json_error(['message' => 'You are not authorized to perform this action.']);
-    }
-    if (
-        !isset($_POST['edd_bulk_lite_upload_nonce']) ||
-        !wp_verify_nonce(
-            sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_upload_nonce'])),
-            'edd_bulk_lite_upload'
-        )
-    ) {
-        wp_send_json_error(['message' => 'Invalid nonce.']);
-    }
-
-    $remove_original_after_upload = isset($_POST['remove_original_after_upload']) && $_POST['remove_original_after_upload'] === 'on' ? 'on' : 'off';	
-  	if (get_option('edd_bulk_lite_uploader_php_debugging') === 'on') {
-        edd_bulk_lite_debug_log("Received value for remove_original_after_upload: " . $remove_original_after_upload);
-    }  	    
-    update_option('edd_bulk_lite_s3_remove_original_after_upload', $remove_original_after_upload);
-	if (get_option('edd_bulk_lite_uploader_php_debugging') === 'on') {
-        edd_bulk_lite_debug_log("Updated value in database: " . get_option('edd_bulk_lite_s3_remove_original_after_upload'));
-    }    
-    wp_send_json_success(['message' => 'Remove Original File setting updated to ' . $remove_original_after_upload . '.']);
-}
-add_action('wp_ajax_edd_bulk_lite_upload_save_remove_original_toggle', 'edd_bulk_lite_upload_save_remove_original_toggle_callback');
-
-function edd_bulk_lite_upload_update_php_debugging_toggle_callback() {
-    // Verify nonce first
-    if (
-        !isset($_POST['edd_bulk_lite_upload_nonce']) ||
-        !wp_verify_nonce(
-            sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_upload_nonce'])),
-            'edd_bulk_lite_upload'
-        )
-    ) {
-        wp_send_json_error(['message' => 'Invalid nonce.']);
-    }
-
-    // Process form data after nonce verification
-    if (isset($_POST['php_debugging'])) {
-        $php_debugging = sanitize_text_field(wp_unslash($_POST['php_debugging']));
-        update_option('edd_bulk_lite_uploader_php_debugging', $php_debugging);
-        wp_send_json_success(['message' => 'PHP Debugging updated to ' . $php_debugging . '.']);
-    } else {
-        wp_send_json_error('Missing value.');
-    }
-}
-add_action('wp_ajax_edd_bulk_lite_upload_update_php_debugging_toggle', 'edd_bulk_lite_upload_update_php_debugging_toggle_callback');
-
-
-function edd_bulk_lite_upload_update_js_debugging_toggle_callback() {
-    if (
-        !isset($_POST['edd_bulk_lite_upload_nonce']) ||
-        !wp_verify_nonce(
-            sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_upload_nonce'])),
-            'edd_bulk_lite_upload'
-        )
-    ) {
-        wp_send_json_error(['message' => 'Invalid nonce.']);
-    }
-
-    if (isset($_POST['js_debugging'])) {
-        $js_debugging = sanitize_text_field(wp_unslash($_POST['js_debugging']));
-        update_option('edd_bulk_lite_uploader_js_debugging', $js_debugging);
-        wp_send_json_success(['message' => 'JS Debugging updated to ' . $js_debugging . '.']);
-    } else {
-        wp_send_json_error('Missing value.');
-    }
-}
-add_action('wp_ajax_edd_bulk_lite_upload_update_js_debugging_toggle', 'edd_bulk_lite_upload_update_js_debugging_toggle_callback');
-
-// Returns the path to the (unguessable, access-restricted) debug log file,
-// creating its containing directory and access-denial rules on first use.
-// Previously this logged to a fixed, predictable path directly under
-// wp-content/, which was fetchable over HTTP by anyone who guessed the URL.
-function edd_bulk_lite_upload_get_debug_log_path() {
-    $uploads_dir = wp_upload_dir();
-    $log_dir = trailingslashit($uploads_dir['basedir']) . 'bulk-edd-upload-import-files/';
-
-    if (!file_exists($log_dir)) {
-        wp_mkdir_p($log_dir);
-    }
-
-    if (!file_exists($log_dir . '.htaccess')) {
-        file_put_contents($log_dir . '.htaccess', "Require all denied\ndeny from all\n");
-    }
-    if (!file_exists($log_dir . 'index.php')) {
-        file_put_contents($log_dir . 'index.php', "<?php\n// Silence is golden.\n");
-    }
-
-    $log_suffix = get_option('edd_bulk_lite_debug_log_suffix');
-    if (!$log_suffix) {
-        $log_suffix = wp_generate_password(20, false, false);
-        update_option('edd_bulk_lite_debug_log_suffix', $log_suffix, false);
-    }
-
-    return $log_dir . 'edd-bulk-lite-debug-' . $log_suffix . '.log';
-}
-
-function edd_bulk_lite_debug_log($value) {
-    // Define the path to the log file
-    $log_file = edd_bulk_lite_upload_get_debug_log_path();
-
-    // Prepare the log entry
-    $output = is_scalar($value) ? $value : wp_json_encode($value);
-    $log_entry = "[" . gmdate('Y-m-d H:i:s') . "] " . $output . PHP_EOL;
-    
-    // Access the global WP_Filesystem object
-    global $wp_filesystem;
-    
-    // Initialize WP_Filesystem if it's not already initialized
-    if (empty($wp_filesystem)) {
-        require_once ABSPATH . 'wp-admin/includes/file.php';
-        WP_Filesystem();
-    }
-    
-    // Proceed only if WP_Filesystem is available
-    if ($wp_filesystem) {
-        // Check if the log file exists
-        if ($wp_filesystem->exists($log_file)) {
-            // Retrieve current contents of the log file
-            $current_contents = $wp_filesystem->get_contents($log_file);
-            
-            // Handle potential errors during retrieval
-            if ($current_contents === false) {
-                error_log("Failed to read log file: {$log_file}");
-                $current_contents = '';
-            }
-        } else {
-            // If the file doesn't exist, start with an empty string
-            $current_contents = '';
-        }
-        
-        // Append the new log entry to the existing contents
-        $updated_contents = $current_contents . $log_entry;
-        
-        // Write the updated contents back to the log file
-        $write_result = $wp_filesystem->put_contents(
-            $log_file,
-            $updated_contents,
-            FS_CHMOD_FILE // Set appropriate file permissions
-        );
-        
-        // Handle potential errors during writing
-        if ($write_result === false) {
-            error_log("Failed to write to log file: {$log_file}");
-        }
-    } else {
-        // Fallback error logging if WP_Filesystem isn't initialized
-        error_log("WP_Filesystem not initialized. Cannot write to log file: {$log_file}");
-    }
-}
-
+add_action( 'wp_ajax_edd_bulk_lite_upload_save_setting', 'edd_bulk_lite_upload_save_setting_callback' );
