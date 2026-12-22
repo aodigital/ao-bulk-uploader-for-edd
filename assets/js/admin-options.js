@@ -27,8 +27,8 @@ jQuery(document).ready(function ($) {
             url: ajaxurl,
             type: "POST",
             data: {
-                action: "edd_bulk_lite_upload_save_s3_storage_toggle",
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                action: "aobulk_upload_save_s3_storage_toggle",
+                aobulk_upload_nonce: aobulk_upload_vars.nonce,
                 enable_s3_storage: isEnabled,
             },
             success: function (response) {
@@ -50,8 +50,8 @@ jQuery(document).ready(function ($) {
             url: ajaxurl,
             type: "POST",
             data: {
-                action: "edd_bulk_lite_upload_save_remove_original_toggle",
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                action: "aobulk_upload_save_remove_original_toggle",
+                aobulk_upload_nonce: aobulk_upload_vars.nonce,
                 remove_original_after_upload: isChecked,
             },
             success: function (response) {
@@ -75,13 +75,13 @@ jQuery(document).ready(function ($) {
             url: ajaxurl,
             type: 'POST',
             data: {
-                action: 'edd_bulk_lite_upload_update_php_debugging_toggle',
+                action: 'aobulk_upload_update_php_debugging_toggle',
                 php_debugging: isChecked,
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce
+                aobulk_upload_nonce: aobulk_upload_vars.nonce
             },
             success: function (response) {
 
-                if (edd_bulk_lite_upload_vars.js_debugging === 'on') console.log('PHP Debugging toggle updated successfully.');
+                if (aobulk_upload_vars.js_debugging === 'on') console.log('PHP Debugging toggle updated successfully.');
             },
             error: function () {
                 alert('Error updating PHP Debugging toggle.');
@@ -99,13 +99,13 @@ jQuery(document).ready(function ($) {
             url: ajaxurl,
             type: 'POST',
             data: {
-                action: 'edd_bulk_lite_upload_update_js_debugging_toggle',
+                action: 'aobulk_upload_update_js_debugging_toggle',
                 js_debugging: isChecked,
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce
+                aobulk_upload_nonce: aobulk_upload_vars.nonce
             },
             success: function (response) {
 
-                if (edd_bulk_lite_upload_vars.js_debugging === 'on') console.log('JS Console Debugging toggle updated successfully.');
+                if (aobulk_upload_vars.js_debugging === 'on') console.log('JS Console Debugging toggle updated successfully.');
             },
             error: function () {
                 alert('Error updating JS Console Debugging.');
@@ -148,8 +148,8 @@ jQuery(document).ready(function ($) {
     // Storage & Import settings share one endpoint.
     function saveSetting(setting, value) {
         $.post(ajaxurl, {
-            action: 'edd_bulk_lite_upload_save_setting',
-            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+            action: 'aobulk_upload_save_setting',
+            aobulk_upload_nonce: aobulk_upload_vars.nonce,
             setting: setting,
             value: value
         }).done(function (response) {
@@ -175,8 +175,8 @@ jQuery(document).ready(function ($) {
         const $btn = $(this).prop('disabled', true);
         $protectStatus.text('Scanning...');
         $.post(ajaxurl, {
-            action: 'edd_bulk_lite_upload_protect_scan',
-            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce
+            action: 'aobulk_upload_protect_scan',
+            aobulk_upload_nonce: aobulk_upload_vars.nonce
         }).done(function (response) {
             if (!response.success) {
                 $protectStatus.text(response.data.message || 'Scan failed.');
@@ -224,8 +224,8 @@ jQuery(document).ready(function ($) {
             const batch = queue.splice(0, 5);
             $protectStatus.text('Protecting... ' + (total - queue.length) + ' of ' + total);
             $.post(ajaxurl, {
-                action: 'edd_bulk_lite_upload_protect_run',
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                action: 'aobulk_upload_protect_run',
+                aobulk_upload_nonce: aobulk_upload_vars.nonce,
                 download_ids: batch
             }).done(function (response) {
                 if (response.success) {
@@ -245,11 +245,11 @@ jQuery(document).ready(function ($) {
         next();
     });
 
-    $(document).on('click', '.edd-bulk-lite-upsell-dismiss', function () {
-        $('.edd-bulk-lite-upsell').remove();
+    $(document).on('click', '.aobulk-upsell-dismiss', function () {
+        $('.aobulk-upsell').remove();
         $.post(ajaxurl, {
-            action: 'edd_bulk_lite_dismiss_upsell',
-            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce
+            action: 'aobulk_dismiss_upsell',
+            aobulk_upload_nonce: aobulk_upload_vars.nonce
         });
     });
 });

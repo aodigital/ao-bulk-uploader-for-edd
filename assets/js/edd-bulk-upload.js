@@ -1,6 +1,6 @@
-/* global edd_bulk_lite_upload_vars, ajaxurl */
-function edd_bulk_dbg() {
-    if (typeof edd_bulk_lite_upload_vars !== 'undefined' && edd_bulk_lite_upload_vars.js_debugging === 'on') {
+/* global aobulk_upload_vars, ajaxurl */
+function aobulk_dbg() {
+    if (typeof aobulk_upload_vars !== 'undefined' && aobulk_upload_vars.js_debugging === 'on') {
         console.log.apply(console, arguments);
     }
 }
@@ -9,7 +9,7 @@ jQuery(document).ready(function($) {
     
     // Renders a URL as a link using DOM APIs (never HTML strings), so file
     // names and URLs can't inject markup into the admin page.
-    function edd_bulk_setLink($container, url, note) {
+    function aobulk_setLink($container, url, note) {
         $container.empty();
         if (!url) {
             $container.text('Not available');
@@ -40,12 +40,12 @@ jQuery(document).ready(function($) {
         event.preventDefault();
         dropArea.removeClass('drag-over');
         let files = event.originalEvent.dataTransfer.files;
-        edd_bulk_lite_upload_handleFileUploads(files);
+        aobulk_upload_handleFileUploads(files);
     });
 
     $('#edd-file-upload').on('change', function(event) {
         let files = event.target.files;
-        edd_bulk_lite_upload_handleFileUploads(files);
+        aobulk_upload_handleFileUploads(files);
     });
 	
 	var pendingProcesses = 0;
@@ -66,7 +66,7 @@ jQuery(document).ready(function($) {
 	$(document).on('click', '#removeSelectedItems', function () {
 		// Check if any checkboxes are selected
 		const selectedCheckboxes = $('#edd-upload-tbody .bulkActionSelections:checked').not('#actionSelectAll');
-		edd_bulk_dbg('Selected checkboxes:', selectedCheckboxes);
+		aobulk_dbg('Selected checkboxes:', selectedCheckboxes);
 
 		if (selectedCheckboxes.length === 0) {
 			alert('No items selected for removal.');
@@ -75,46 +75,46 @@ jQuery(document).ready(function($) {
 
 		// Prevent multiple popups by checking if one already exists
 		if ($('#remove-items-popup').length > 0) { // Use a unique popup ID
-			edd_bulk_dbg('Popup already exists.');
+			aobulk_dbg('Popup already exists.');
 			return; // Popup already exists
 		}
 
 		// Create the popup HTML with a unique ID
 		const popup = $(`
-			<div class="edd_bulk_lite_upload_delete_popup_overlay" id="remove-items-popup">
-				<div class="edd_bulk_lite_upload_delete_popup">
+			<div class="aobulk_upload_delete_popup_overlay" id="remove-items-popup">
+				<div class="aobulk_upload_delete_popup">
 					<p>Are you sure you want to remove the selected items?</p>
-					<button class="edd_bulk_lite_upload_popup_yes">Yes</button>
-					<button class="edd_bulk_lite_upload_popup_cancel">Cancel</button>
+					<button class="aobulk_upload_popup_yes">Yes</button>
+					<button class="aobulk_upload_popup_cancel">Cancel</button>
 				</div>
 			</div>
 		`);
-		edd_bulk_dbg('Popup created:', popup);
+		aobulk_dbg('Popup created:', popup);
 
 		// Append the popup to the body
 		$('body').append(popup);
-		edd_bulk_dbg('Popup appended to body.');
+		aobulk_dbg('Popup appended to body.');
 
 		// Event handler for the 'Yes' button
-		popup.find('.edd_bulk_lite_upload_popup_yes').on('click', function () {
+		popup.find('.aobulk_upload_popup_yes').on('click', function () {
 			// Iterate over each selected checkbox and remove its corresponding row
 			selectedCheckboxes.each(function () {
 				var checkboxId = $(this).attr('id'); // e.g., 'actionupload-1734045520982-753'
 				var rowId = checkboxId.replace(/^action/, ''); // Remove 'action' prefix to get 'upload-1734045520982-753'
-				edd_bulk_dbg('Removing row with ID:', rowId);
+				aobulk_dbg('Removing row with ID:', rowId);
 				$('#' + rowId).remove(); // Remove the row with the corresponding ID
 			});
 
 			// Remove the popup
 			popup.remove();
-			edd_bulk_dbg('Popup removed after confirmation.');
+			aobulk_dbg('Popup removed after confirmation.');
 		});
 
 		// Event handler for the 'Cancel' button
-		popup.find('.edd_bulk_lite_upload_popup_cancel').on('click', function () {
+		popup.find('.aobulk_upload_popup_cancel').on('click', function () {
 			// Remove the popup without taking any action
 			popup.remove();
-			edd_bulk_dbg('Popup removed after cancellation.');
+			aobulk_dbg('Popup removed after cancellation.');
 		});
 	});
 
@@ -135,7 +135,7 @@ jQuery(document).ready(function($) {
 
 			// Select only the checked checkboxes within #edd-upload-tbody, excluding #actionSelectAll
 			const selectedCheckboxes = document.querySelectorAll('#edd-upload-tbody .bulkActionSelections:checked:not(#actionSelectAll)');
-			edd_bulk_dbg('Selected checkboxes:', selectedCheckboxes);
+			aobulk_dbg('Selected checkboxes:', selectedCheckboxes);
 
 			if (selectedCheckboxes.length === 0) {
 				alert('No items selected for tag addition.');
@@ -156,7 +156,7 @@ jQuery(document).ready(function($) {
 						} else {
 							tagsInput.value = newTags;
 						}
-						edd_bulk_dbg(`Tags updated for row ID: ${rowId}`);
+						aobulk_dbg(`Tags updated for row ID: ${rowId}`);
 					} else {
 						console.warn(`.tags-input not found in row ID: ${rowId}`);
 					}
@@ -189,7 +189,7 @@ jQuery(document).ready(function($) {
 
 			// Select only the checked checkboxes within #edd-upload-tbody, excluding #actionSelectAll
 			const selectedCheckboxes = document.querySelectorAll('#edd-upload-tbody .bulkActionSelections:checked:not(#actionSelectAll)');
-			edd_bulk_dbg('Selected checkboxes for tag removal:', selectedCheckboxes);
+			aobulk_dbg('Selected checkboxes for tag removal:', selectedCheckboxes);
 
 			if (selectedCheckboxes.length === 0) {
 				alert('No items selected for tag removal.');
@@ -207,7 +207,7 @@ jQuery(document).ready(function($) {
 						const existingTags = tagsInput.value.split(',').map(tag => tag.trim());
 						const updatedTags = existingTags.filter(tag => !tagsToRemove.includes(tag));
 						tagsInput.value = updatedTags.join(', ');
-						edd_bulk_dbg(`Tags updated for row ID: ${rowId}`);
+						aobulk_dbg(`Tags updated for row ID: ${rowId}`);
 					} else {
 						console.warn(`.tags-input not found in row ID: ${rowId}`);
 					}
@@ -239,7 +239,7 @@ jQuery(document).ready(function($) {
 
 			// Select only the checked checkboxes within #edd-upload-tbody, excluding #actionSelectAll
 			const selectedCheckboxes = document.querySelectorAll('#edd-upload-tbody .bulkActionSelections:checked:not(#actionSelectAll)');
-			edd_bulk_dbg('Selected checkboxes for category addition:', selectedCheckboxes);
+			aobulk_dbg('Selected checkboxes for category addition:', selectedCheckboxes);
 
 			if (selectedCheckboxes.length === 0) {
 				alert('No items selected for category addition.');
@@ -260,7 +260,7 @@ jQuery(document).ready(function($) {
 						} else {
 							categoryInput.value = newCategory;
 						}
-						edd_bulk_dbg(`Category updated for row ID: ${rowId}`);
+						aobulk_dbg(`Category updated for row ID: ${rowId}`);
 					} else {
 						console.warn(`.category-input not found in row ID: ${rowId}`);
 					}
@@ -293,7 +293,7 @@ jQuery(document).ready(function($) {
 
 			// Select only the checked checkboxes within #edd-upload-tbody, excluding #actionSelectAll
 			const selectedCheckboxes = document.querySelectorAll('#edd-upload-tbody .bulkActionSelections:checked:not(#actionSelectAll)');
-			edd_bulk_dbg('Selected checkboxes for category removal:', selectedCheckboxes);
+			aobulk_dbg('Selected checkboxes for category removal:', selectedCheckboxes);
 
 			if (selectedCheckboxes.length === 0) {
 				alert('No items selected for category removal.');
@@ -311,7 +311,7 @@ jQuery(document).ready(function($) {
 						const existingCategories = categoryInput.value.split(',').map(category => category.trim());
 						const updatedCategories = existingCategories.filter(category => !categoriesToRemove.includes(category));
 						categoryInput.value = updatedCategories.join(', ');
-						edd_bulk_dbg(`Categories updated for row ID: ${rowId}`);
+						aobulk_dbg(`Categories updated for row ID: ${rowId}`);
 					} else {
 						console.warn(`.category-input not found in row ID: ${rowId}`);
 					}
@@ -346,7 +346,7 @@ jQuery(document).ready(function($) {
 
 			// Select only the checked checkboxes within #edd-upload-tbody, excluding #actionSelectAll
 			const selectedCheckboxes = document.querySelectorAll('#edd-upload-tbody .bulkActionSelections:checked:not(#actionSelectAll)');
-			edd_bulk_dbg('Selected checkboxes for price update:', selectedCheckboxes);
+			aobulk_dbg('Selected checkboxes for price update:', selectedCheckboxes);
 
 			if (selectedCheckboxes.length === 0) {
 				alert('No items selected for price update.');
@@ -362,7 +362,7 @@ jQuery(document).ready(function($) {
 					const priceInput = row.querySelector('.price-input');
 					if (priceInput) {
 						priceInput.value = newPrice.toFixed(2);
-						edd_bulk_dbg(`Price updated for row ID: ${rowId}`);
+						aobulk_dbg(`Price updated for row ID: ${rowId}`);
 					} else {
 						console.warn(`.price-input not found in row ID: ${rowId}`);
 					}
@@ -379,7 +379,7 @@ jQuery(document).ready(function($) {
 	}
 
 	
-	function edd_bulk_lite_upload_toggleGenerateTagsButtonState() {
+	function aobulk_upload_toggleGenerateTagsButtonState() {
 		if (pendingUploads > 0 || pendingProcesses > 0) {
 			generateImportFileButton.prop("disabled", true);
 		} else {
@@ -388,39 +388,39 @@ jQuery(document).ready(function($) {
 	}
     
 
-    function edd_bulk_lite_upload_InitiateS3Upload(originalUrl, newFileName, $currentRow,renamedUrl,fileType,uniqueId,watermarkedUrl) {
-        if (edd_bulk_lite_upload_vars.edd_bulk_lite_enable_s3_storage === 'on') {
+    function aobulk_upload_InitiateS3Upload(originalUrl, newFileName, $currentRow,renamedUrl,fileType,uniqueId,watermarkedUrl) {
+        if (aobulk_upload_vars.aobulk_enable_s3_storage === 'on') {
 			pendingProcesses ++;
-			edd_bulk_lite_upload_toggleGenerateTagsButtonState()
+			aobulk_upload_toggleGenerateTagsButtonState()
             $('#edd-generate-import-file').prop('disabled', true);
             $currentRow.find('.upload-status').text('Uploading to S3...').css('color', 'orange');
-            if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-                edd_bulk_dbg("S3 storage enabled. Initiating S3 upload for:", newFileName);
-                edd_bulk_dbg("Renamed File Name:", newFileName);
-                edd_bulk_dbg("Renamed URL:", renamedUrl);
-                edd_bulk_dbg("Original URL:", originalUrl);
+            if (aobulk_upload_vars.js_debugging === 'on') {
+                aobulk_dbg("S3 storage enabled. Initiating S3 upload for:", newFileName);
+                aobulk_dbg("Renamed File Name:", newFileName);
+                aobulk_dbg("Renamed URL:", renamedUrl);
+                aobulk_dbg("Original URL:", originalUrl);
             }
             $.ajax({
                 url: ajaxurl,
                 type: 'POST',
                 data: {
-                    action: 'edd_bulk_lite_upload_send_file_to_amazon_s3',
-                    edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                    action: 'aobulk_upload_send_file_to_amazon_s3',
+                    aobulk_upload_nonce: aobulk_upload_vars.nonce,
                     download_url: originalUrl,
                     file_name: newFileName,
                     file_type: fileType,
                 },
                 success: function (s3Response) {
 					pendingProcesses --;
-					edd_bulk_lite_upload_toggleGenerateTagsButtonState()
-                    if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-                        edd_bulk_dbg("S3 upload response:", s3Response);
+					aobulk_upload_toggleGenerateTagsButtonState()
+                    if (aobulk_upload_vars.js_debugging === 'on') {
+                        aobulk_dbg("S3 upload response:", s3Response);
                     }
                     if (s3Response.success) {
                         let s3Url = s3Response.data.s3_url.split('?')[0]; // Strip auth string from S3 URL
                         $currentRow.find('.upload-status').text('Uploaded to S3').css('color', 'green');
 
-                        edd_bulk_setLink($currentRow.find('.download-url'), s3Url, 'Stored in S3. EDD generates a signed link for validated downloads.');
+                        aobulk_setLink($currentRow.find('.download-url'), s3Url, 'Stored in S3. EDD generates a signed link for validated downloads.');
 
                         // Update uploadedFiles with the correct URLs
                         uploadedFiles.push({
@@ -433,10 +433,10 @@ jQuery(document).ready(function($) {
                             content: $currentRow.find('.content-input').val() || '',
                             item_price: $currentRow.find('.price-input').val(),
                         });
-                        edd_bulk_lite_upload_toggleGenerateTagsButtonState();
+                        aobulk_upload_toggleGenerateTagsButtonState();
                     } else {
                         $currentRow.find('.upload-status').text('Failed to upload to S3').css('color', 'red');
-                        if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
+                        if (aobulk_upload_vars.js_debugging === 'on') {
                             console.error("S3 upload failed for file:", newFileName, s3Response);
                         }
                         
@@ -444,9 +444,9 @@ jQuery(document).ready(function($) {
                 },
                 error: function (jqXHR, textStatus, errorThrown) {
 					pendingProcesses --;
-					edd_bulk_lite_upload_toggleGenerateTagsButtonState()
+					aobulk_upload_toggleGenerateTagsButtonState()
                     $currentRow.find('.upload-status').text('Failed to upload to S3').css('color', 'red');
-                    if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
+                    if (aobulk_upload_vars.js_debugging === 'on') {
                         console.error("S3 AJAX error for file:", newFileName, textStatus, errorThrown);
                     }
                     
@@ -466,17 +466,17 @@ jQuery(document).ready(function($) {
         }
     }
 
-	function edd_bulk_lite_upload_handleUploadCompletion() {
+	function aobulk_upload_handleUploadCompletion() {
 		pendingUploads--;
-		edd_bulk_lite_upload_toggleGenerateTagsButtonState();
+		aobulk_upload_toggleGenerateTagsButtonState();
 		if (pendingUploads === 0 && uploadedFiles.length > 0 && pendingProcesses === 0 ) {
 			$('#edd-generate-import-file').prop('disabled', false);
 		}
 	}
 
-	function edd_bulk_lite_upload_handleUploadStart() {
+	function aobulk_upload_handleUploadStart() {
 		pendingUploads++;
-		edd_bulk_lite_upload_toggleGenerateTagsButtonState();
+		aobulk_upload_toggleGenerateTagsButtonState();
 		$('#edd-generate-import-file').prop('disabled', true);
 	}
 
@@ -496,7 +496,7 @@ jQuery(document).ready(function($) {
 
 	function processFileUpload(file, uniqueId, $row, formData, newFileName, renamedFile) {
 		activeUploads++;
-		edd_bulk_lite_upload_handleUploadStart();
+		aobulk_upload_handleUploadStart();
 
 		// Update row status from 'In Queue' to 'Uploading...'
 		$row.find('.upload-status').text('Uploading...').css('color', 'blue');
@@ -514,22 +514,22 @@ jQuery(document).ready(function($) {
 					if (event.lengthComputable) {
 						let percentComplete = (event.loaded / event.total) * 100;
 						$row.find('.upload-progress').val(percentComplete);
-						if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-							edd_bulk_dbg(`Upload progress for ${newFileName}: ${percentComplete}%`);
+						if (aobulk_upload_vars.js_debugging === 'on') {
+							aobulk_dbg(`Upload progress for ${newFileName}: ${percentComplete}%`);
 						}
 					}
 				}, false);
 				return xhr;
 			},
 			success: function (response) {
-				if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-					edd_bulk_dbg("AJAX success response:", response);
+				if (aobulk_upload_vars.js_debugging === 'on') {
+					aobulk_dbg("AJAX success response:", response);
 				}
 
 				if (response.success && response.data.files.length > 0) {
 					let fileData = response.data.files[0];
-					if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-						edd_bulk_dbg("File data received:", fileData);
+					if (aobulk_upload_vars.js_debugging === 'on') {
+						aobulk_dbg("File data received:", fileData);
 					}
 
 					if (fileData && fileData.original) {
@@ -540,22 +540,22 @@ jQuery(document).ready(function($) {
 						const fileType = file.type;
 
 						$currentRow.find('.upload-status').text('Uploaded').css('color', 'green');
-						edd_bulk_setLink($currentRow.find('.download-url'), originalUrl, fileData.protected ? 'Stored in the protected folder. Customers get a secure link after purchase.' : '');
+						aobulk_setLink($currentRow.find('.download-url'), originalUrl, fileData.protected ? 'Stored in the protected folder. Customers get a secure link after purchase.' : '');
 
 						if (fileData.type === 'image') {
 							$currentRow.find('.thumbnail-column').empty().append(
 								$('<img alt="Thumbnail" style="width: 150px; height: auto;">').attr('src', thumbnailUrl || previewUrl)
 							);
-							edd_bulk_setLink($currentRow.find('.upload-url'), previewUrl);
+							aobulk_setLink($currentRow.find('.upload-url'), previewUrl);
 							$currentRow.find('.category-input').val('Images');
-							edd_bulk_lite_upload_InitiateS3Upload(originalUrl, newFileName, $currentRow, originalUrl, fileType, uniqueId, previewUrl);
+							aobulk_upload_InitiateS3Upload(originalUrl, newFileName, $currentRow, originalUrl, fileType, uniqueId, previewUrl);
 						} else {
-							const videoPlaceholder = String(edd_bulk_lite_upload_vars.pluginUrl) + 'assets/images/video-placeholder.png';
+							const videoPlaceholder = String(aobulk_upload_vars.pluginUrl) + 'assets/images/video-placeholder.png';
 							$currentRow.find('.thumbnail-column').empty().append(
 								$('<img alt="Video preview" style="width: 150px; height: auto;">').attr('src', thumbnailUrl || videoPlaceholder)
 							);
 							// The poster frame becomes the featured image on import.
-							edd_bulk_setLink($currentRow.find('.upload-url'), thumbnailUrl);
+							aobulk_setLink($currentRow.find('.upload-url'), thumbnailUrl);
 							if (fileData.content) {
 								$currentRow.find('.content-input').val(fileData.content);
 							}
@@ -563,11 +563,11 @@ jQuery(document).ready(function($) {
 								$currentRow.find('.upload-status').text('Uploaded (video previews use the placeholder image)').css('color', 'orange');
 							}
 							$currentRow.find('.category-input').val('Videos');
-							edd_bulk_lite_upload_InitiateS3Upload(originalUrl, newFileName, $currentRow, originalUrl, fileType, uniqueId, thumbnailUrl);
+							aobulk_upload_InitiateS3Upload(originalUrl, newFileName, $currentRow, originalUrl, fileType, uniqueId, thumbnailUrl);
 						}
 						uploadedFiles.push(fileData.original);
 					} else {
-						if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
+						if (aobulk_upload_vars.js_debugging === 'on') {
 							console.error("File URL not retrieved for file:", file.name);
 						}
 						let $currentRow = pendingUploadsMap.get(uniqueId).$row;
@@ -579,20 +579,20 @@ jQuery(document).ready(function($) {
 				}
 			},
 			error: function (jqXHR, textStatus, errorThrown) {
-				if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
+				if (aobulk_upload_vars.js_debugging === 'on') {
 					console.error("AJAX error for file:", file.name, textStatus, errorThrown);
 				}
 				let $currentRow = pendingUploadsMap.get(uniqueId).$row;
 				$currentRow.find('.upload-status').text('Failed').css('color', 'red');
 			},
 			complete: function () {
-				edd_bulk_lite_upload_handleUploadCompletion();
+				aobulk_upload_handleUploadCompletion();
 				pendingUploadsMap.delete(uniqueId);
 				activeUploads--;
 
 				if (pendingUploadsMap.size === 0 && uploadedFiles.length > 0) {
-					if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-						edd_bulk_dbg('All uploads completed. Buttons are now enabled.');
+					if (aobulk_upload_vars.js_debugging === 'on') {
+						aobulk_dbg('All uploads completed. Buttons are now enabled.');
 					}
 					$('#edd-generate-import-file').prop('disabled', false);
 				}
@@ -604,10 +604,10 @@ jQuery(document).ready(function($) {
 	}
 
 	// Main function to handle file uploads with queuing
-	function edd_bulk_lite_upload_handleFileUploads(files) {
-		if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-			edd_bulk_dbg("edd_bulk_lite_upload_vars: ", edd_bulk_lite_upload_vars);
-			edd_bulk_dbg("Starting file upload process...", files);
+	function aobulk_upload_handleFileUploads(files) {
+		if (aobulk_upload_vars.js_debugging === 'on') {
+			aobulk_dbg("aobulk_upload_vars: ", aobulk_upload_vars);
+			aobulk_dbg("Starting file upload process...", files);
 		}
 
 		// Disable the import file button while processing
@@ -615,15 +615,15 @@ jQuery(document).ready(function($) {
 
 		$.each(files, function (index, file) {
 			if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
-				if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
+				if (aobulk_upload_vars.js_debugging === 'on') {
 					console.error("Invalid file type for file:", file.name);
 				}
 				alert(`Invalid file type: ${file.name}. Only images and videos are allowed.`);
 				return true;
 			}
-			if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-				edd_bulk_dbg(`Processing file ${index + 1} of ${files.length}:`, file);
-				edd_bulk_dbg(edd_bulk_lite_upload_vars);
+			if (aobulk_upload_vars.js_debugging === 'on') {
+				aobulk_dbg(`Processing file ${index + 1} of ${files.length}:`, file);
+				aobulk_dbg(aobulk_upload_vars);
 			}
 
 			let formData = new FormData();
@@ -632,8 +632,8 @@ jQuery(document).ready(function($) {
 
 			// Generate unique ID
 			let uniqueId = `upload-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-			if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-				edd_bulk_dbg(`Generated unique ID: ${uniqueId}`);
+			if (aobulk_upload_vars.js_debugging === 'on') {
+				aobulk_dbg(`Generated unique ID: ${uniqueId}`);
 			}
 
 			const processedFileName = (newFileName || '').toString().replace(/\./g, '_'); 
@@ -677,8 +677,8 @@ jQuery(document).ready(function($) {
 				.appendTo($row);
 
 			$('#edd-upload-tbody').append($row);
-			if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-				edd_bulk_dbg("Added new row for file:", file.name);
+			if (aobulk_upload_vars.js_debugging === 'on') {
+				aobulk_dbg("Added new row for file:", file.name);
 			}
 
 			pendingUploadsMap.set(uniqueId, {
@@ -687,13 +687,13 @@ jQuery(document).ready(function($) {
 			});
 
 			formData.append('edd_files[]', renamedFile); 
-			formData.append('action', 'edd_bulk_lite_upload_handle_file_uploads');
-			formData.append('edd_bulk_lite_upload_nonce', edd_bulk_lite_upload_vars.nonce);
+			formData.append('action', 'aobulk_upload_handle_file_uploads');
+			formData.append('aobulk_upload_nonce', aobulk_upload_vars.nonce);
 
-			if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
-				edd_bulk_dbg("Inspecting FormData before queuing:");
+			if (aobulk_upload_vars.js_debugging === 'on') {
+				aobulk_dbg("Inspecting FormData before queuing:");
 				for (let pair of formData.entries()) {
-					edd_bulk_dbg(`${pair[0]}: ${pair[1]}`);
+					aobulk_dbg(`${pair[0]}: ${pair[1]}`);
 				}
 			}
 
@@ -745,13 +745,13 @@ jQuery(document).ready(function($) {
             url: ajaxurl,
             type: 'POST',
             data: {
-                action: 'edd_bulk_lite_upload_generate_csv',
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                action: 'aobulk_upload_generate_csv',
+                aobulk_upload_nonce: aobulk_upload_vars.nonce,
                 files: uploadedFiles,
             },
             success: function(response) {
                 if (response.success) {
-                    edd_bulk_lite_upload_showCSVActionArea(response.data.csv_file, response.data.download_url);
+                    aobulk_upload_showCSVActionArea(response.data.csv_file, response.data.download_url);
                 } else {
                     alert('Failed to generate CSV: ' + ((response.data && response.data.message) || 'unknown error'));
                 }
@@ -762,7 +762,7 @@ jQuery(document).ready(function($) {
         });
     });
 
-    function edd_bulk_lite_upload_showCSVActionArea(csvFile, downloadUrl) {
+    function aobulk_upload_showCSVActionArea(csvFile, downloadUrl) {
         $('#edd-csv-action-content').remove();
         $('#edd-generate-import-file').text('Regenerate CSV');
 
@@ -778,11 +778,11 @@ jQuery(document).ready(function($) {
             if (!confirm('All items in the CSV will now be imported as new items. Do you want to proceed?')) {
                 return;
             }
-            edd_bulk_lite_upload_runImport(csvFile);
+            aobulk_upload_runImport(csvFile);
         });
     }
 
-    function edd_bulk_lite_upload_runImport(csvFile) {
+    function aobulk_upload_runImport(csvFile) {
         const chunkSize = 5;
         let filePos = 0;
         let batchId = '';
@@ -793,8 +793,8 @@ jQuery(document).ready(function($) {
         showLoadingModal('Calculating total items...');
 
         $.post(ajaxurl, {
-            action: 'edd_bulk_lite_upload_count_csv_rows',
-            edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+            action: 'aobulk_upload_count_csv_rows',
+            aobulk_upload_nonce: aobulk_upload_vars.nonce,
             csv_file: csvFile,
         }).done(function (response) {
             if (!response.success) {
@@ -810,8 +810,8 @@ jQuery(document).ready(function($) {
 
         function processNextChunk() {
             $.post(ajaxurl, {
-                action: 'edd_bulk_lite_upload_confirm_import',
-                edd_bulk_lite_upload_nonce: edd_bulk_lite_upload_vars.nonce,
+                action: 'aobulk_upload_confirm_import',
+                aobulk_upload_nonce: aobulk_upload_vars.nonce,
                 csv_file: csvFile,
                 file_pos: filePos,
                 batch_id: batchId,
@@ -846,7 +846,7 @@ jQuery(document).ready(function($) {
         }
 
         function fail(message) {
-            if (edd_bulk_lite_upload_vars.js_debugging === 'on') {
+            if (aobulk_upload_vars.js_debugging === 'on') {
                 console.error(message);
             }
             alert(message);
@@ -857,7 +857,7 @@ jQuery(document).ready(function($) {
             const $modal = $('<div id="edd-loading-modal" class="edd-loading-modal">');
             const $content = $('<div class="edd-modal-content">').appendTo($modal);
             $('<div style="text-align:center;">').append(
-                $('<img style="display:block;width:100px;margin:auto;" alt="Processing....">').attr('src', String(edd_bulk_lite_upload_vars.pluginUrl) + 'assets/images/spinner.gif')
+                $('<img style="display:block;width:100px;margin:auto;" alt="Processing....">').attr('src', String(aobulk_upload_vars.pluginUrl) + 'assets/images/spinner.gif')
             ).appendTo($content);
             $('<h2>').text('Import in Progress').appendTo($content);
             $('<p id="loading-modal-message">').text(initialMessage).appendTo($content);

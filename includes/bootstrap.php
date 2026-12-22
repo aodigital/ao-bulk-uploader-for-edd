@@ -1,7 +1,6 @@
 <?php
 /**
- * Plugin bootstrap. Loaded by the main plugin file only after the hand-over
- * check, because PHP declares a file's functions before running it.
+ * Plugin bootstrap: activation, requirement checks and loading.
  *
  * @package ao-bulk-uploader-for-edd
  */
@@ -11,132 +10,169 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Easy Digital Downloads plugin files we can depend on.
+ * Activation: schedule the daily cleanup of generated CSV files.
  */
-function edd_bulk_lite_edd_plugin_files() {
-    return [
-        'easy-digital-downloads/easy-digital-downloads.php',
-        'easy-digital-downloads-pro/easy-digital-downloads-pro.php',
-        'easy-digital-downloads-pro/easy-digital-downloads.php',
-    ];
+function aobulk_activate() {
+    if ( ! wp_next_scheduled( 'aobulk_upload_cleanup_cron' ) ) {
+        wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'aobulk_upload_cleanup_cron' );
+    }
+}
+register_activation_hook( AOBULK_PLUGIN_FILE, 'aobulk_activate' );
+// Also covers sites that update without re-activating.
+add_action( 'admin_init', 'aobulk_activate' );
+
+function aobulk_deactivation_cleanup() {
+    wp_clear_scheduled_hook( 'aobulk_upload_cleanup_cron' );
+}
+register_deactivation_hook( AOBULK_PLUGIN_FILE, 'aobulk_deactivation_cleanup' );
+
+/**
+ * Plugin file of the old free version, distributed before the WordPress.org listing.
+ */
+function aobulk_legacy_plugin() {
+    return 'edd-bulk-uploader-importer-lite/edd-bulk-uploader-importer-lite.php';
 }
 
 /**
- * Activation: dependency checks, prepare folders, schedule jobs.
+ * Why the plugin can't run right now, or '' if it can.
+ * It never activates or deactivates any plugin; it only pauses itself.
  */
-function edd_bulk_lite_upload_activation_check_combined() {
-    if ( ! function_exists( 'is_plugin_active' ) ) {
-        include_once ABSPATH . 'wp-admin/includes/plugin.php';
+function aobulk_blocked_reason() {
+    if ( ! class_exists( 'Easy_Digital_Downloads' ) && ! function_exists( 'EDD' ) ) {
+        return 'missing_edd';
     }
-
-    $is_edd_active = false;
-    foreach ( edd_bulk_lite_edd_plugin_files() as $edd_plugin ) {
-        if ( is_plugin_active( $edd_plugin ) ) {
-            $is_edd_active = true;
-            break;
-        }
+    if ( defined( 'EDD_BULK_PLUGIN_VERSION' ) ) {
+        return 'full_active';
     }
-    if ( ! $is_edd_active ) {
-        deactivate_plugins( plugin_basename( EDD_BULK_LITE_PLUGIN_FILE ) );
-        wp_die(
-            'This plugin requires Easy Digital Downloads or Easy Digital Downloads Pro to be installed and active. <a href="' . esc_url( admin_url( 'plugin-install.php?s=Easy+Digital+Downloads&tab=search&type=term' ) ) . '">Click here to install Easy Digital Downloads</a>'
-        );
-    }
-
-    if ( is_plugin_active( 'edd-bulk-uploader-importer-full/edd-bulk-uploader-importer-full.php' ) ) {
-        deactivate_plugins( plugin_basename( EDD_BULK_LITE_PLUGIN_FILE ) );
-        wp_die(
-            'The Full version of this plugin is already active. The Lite version has not been enabled. <a href="' . esc_url( admin_url( 'plugins.php' ) ) . '">Return to the Plugins page</a>'
-        );
-    }
-
-    edd_bulk_lite_get_work_dir();
-    edd_bulk_lite_schedule_events();
+    return '';
 }
-register_activation_hook( EDD_BULK_LITE_PLUGIN_FILE, 'edd_bulk_lite_upload_activation_check_combined' );
-
-function edd_bulk_lite_schedule_events() {
-    if ( ! wp_next_scheduled( 'edd_bulk_lite_upload_cleanup_cron' ) ) {
-        wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'edd_bulk_lite_upload_cleanup_cron' );
-    }
-}
-add_action( 'admin_init', 'edd_bulk_lite_schedule_events' );
-
-function edd_bulk_lite_deactivation_cleanup() {
-    wp_clear_scheduled_hook( 'edd_bulk_lite_upload_cleanup_cron' );
-}
-register_deactivation_hook( EDD_BULK_LITE_PLUGIN_FILE, 'edd_bulk_lite_deactivation_cleanup' );
 
 /**
- * If EDD itself is deactivated, deactivate this plugin too.
+ * Loads the plugin once all plugins are loaded, so Easy Digital Downloads
+ * (and the Full version, if present) can be detected reliably.
  */
-function edd_bulk_lite_dependency_check_on_deactivation( $plugin ) {
-    if ( ! in_array( $plugin, edd_bulk_lite_edd_plugin_files(), true ) ) {
+function aobulk_load() {
+    if ( aobulk_blocked_reason() !== '' ) {
         return;
     }
-    add_action(
-        'shutdown',
-        function () {
-            deactivate_plugins( plugin_basename( EDD_BULK_LITE_PLUGIN_FILE ) );
-        }
-    );
-    add_action(
-        'admin_notices',
-        function () {
-            echo '<div class="notice notice-error is-dismissible"><p><strong>EDD Bulk Uploader &amp; Importer</strong> has been deactivated because Easy Digital Downloads or Easy Digital Downloads Pro is no longer active.</p></div>';
-        }
-    );
+    require_once __DIR__ . '/helpers.php';
+    require_once __DIR__ . '/admin-page.php';
+    require_once __DIR__ . '/file-handler.php';
+    require_once __DIR__ . '/import-items.php';
+    require_once __DIR__ . '/csv-functions.php';
+    require_once __DIR__ . '/amazon-s3-functions.php';
+    require_once __DIR__ . '/protect-existing.php';
 }
-add_action( 'deactivated_plugin', 'edd_bulk_lite_dependency_check_on_deactivation' );
+add_action( 'plugins_loaded', 'aobulk_load' );
 
-add_action(
-    'admin_notices',
-    function () {
-        if ( ! get_option( 'edd_bulk_lite_legacy_replaced' ) || ! current_user_can( 'activate_plugins' ) ) {
-            return;
-        }
-        delete_option( 'edd_bulk_lite_legacy_replaced' );
-        echo '<div class="notice notice-success is-dismissible"><p><strong>AO Digital Bulk Uploader</strong> has replaced the older "Bulk Uploader &amp; Importer for Easy Digital Downloads - Lite" plugin and kept all of its settings. You can delete the old plugin from the Plugins page.</p></div>';
+/**
+ * Admin notices for the situations above. Shown only to users who manage
+ * plugins, and only on the Plugins screen and this plugin's own pages.
+ */
+function aobulk_requirement_notices() {
+    if ( ! current_user_can( 'activate_plugins' ) ) {
+        return;
     }
-);
+    $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+    $ours   = $screen && ( $screen->id === 'plugins' || in_array( $screen->id, aobulk_admin_page_hooks(), true ) );
+    if ( ! $ours ) {
+        return;
+    }
 
-require_once __DIR__ . '/helpers.php';
-require_once __DIR__ . '/admin-page.php';
-require_once __DIR__ . '/file-handler.php';
-require_once __DIR__ . '/import-items.php';
-require_once __DIR__ . '/csv-functions.php';
-require_once __DIR__ . '/amazon-s3-functions.php';
-require_once __DIR__ . '/protect-existing.php';
+    $reason = aobulk_blocked_reason();
+    if ( $reason === 'missing_edd' ) {
+        printf(
+            '<div class="notice notice-error"><p>%s <a href="%s">%s</a></p></div>',
+            esc_html__( 'AO Digital Bulk Uploader needs Easy Digital Downloads (or Easy Digital Downloads Pro) to be installed and active.', 'ao-bulk-uploader-for-edd' ),
+            esc_url( admin_url( 'plugin-install.php?s=Easy+Digital+Downloads&tab=search&type=term' ) ),
+            esc_html__( 'Install Easy Digital Downloads', 'ao-bulk-uploader-for-edd' )
+        );
+    } elseif ( $reason === 'full_active' ) {
+        echo '<div class="notice notice-info"><p>' . esc_html__( 'The Full version of the bulk uploader is active, so this free version is paused. You can deactivate the free version.', 'ao-bulk-uploader-for-edd' ) . '</p></div>';
+    }
+
+    $legacy = aobulk_legacy_plugin();
+    if ( $reason === '' && is_plugin_active( $legacy ) && current_user_can( 'deactivate_plugin', $legacy ) ) {
+        printf(
+            '<div class="notice notice-warning"><p>%s <a class="button" href="%s">%s</a></p></div>',
+            esc_html__( 'The old "Bulk Uploader & Importer for Easy Digital Downloads - Lite" plugin is still active. Its settings and import history have been copied to AO Digital Bulk Uploader, which replaces it.', 'ao-bulk-uploader-for-edd' ),
+            esc_url( wp_nonce_url( admin_url( 'plugins.php?action=deactivate&plugin=' . rawurlencode( $legacy ) ), 'deactivate-plugin_' . $legacy ) ),
+            esc_html__( 'Deactivate the old plugin', 'ao-bulk-uploader-for-edd' )
+        );
+    }
+}
+add_action( 'admin_notices', 'aobulk_requirement_notices' );
+
+/**
+ * Copies settings and import batches from the old free plugin (option and
+ * meta names prefixed "edd_bulk_lite_"). Runs once; never deletes old data.
+ */
+function aobulk_migrate_legacy_data() {
+    if ( get_option( 'aobulk_legacy_migrated' ) ) {
+        return;
+    }
+    $map = [
+        'edd_bulk_lite_uploader_php_debugging'                 => 'aobulk_uploader_php_debugging',
+        'edd_bulk_lite_uploader_js_debugging'                  => 'aobulk_uploader_js_debugging',
+        'edd_bulk_lite_enable_s3_storage'                      => 'aobulk_enable_s3_storage',
+        'edd_bulk_lite_upload_s3_remove_original_after_upload' => 'aobulk_upload_s3_remove_original_after_upload',
+    ];
+    foreach ( $map as $old => $new ) {
+        $value = get_option( $old, null );
+        if ( $value !== null && get_option( $new, null ) === null ) {
+            update_option( $new, $value );
+        }
+    }
+
+    $ids = get_posts(
+        [
+            'post_type'      => 'download',
+            'post_status'    => 'any',
+            'fields'         => 'ids',
+            'posts_per_page' => -1,
+            'meta_key'       => 'edd_bulk_lite_upload_batch', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- one-off migration.
+        ]
+    );
+    foreach ( $ids as $id ) {
+        if ( ! get_post_meta( $id, 'aobulk_upload_batch', true ) ) {
+            update_post_meta( $id, 'aobulk_upload_batch', get_post_meta( $id, 'edd_bulk_lite_upload_batch', true ) );
+        }
+    }
+
+    update_option( 'aobulk_legacy_migrated', 1, false );
+}
+add_action( 'admin_init', 'aobulk_migrate_legacy_data' );
+
 
 /**
  * Admin page hook suffixes the plugin's assets load on.
  */
-function edd_bulk_lite_admin_page_hooks() {
+function aobulk_admin_page_hooks() {
     // Filled in as the menu pages are registered (see admin-page.php), so
     // they stay correct whatever the menu titles are.
-    return array_values( (array) ( $GLOBALS['edd_bulk_lite_page_hooks'] ?? [] ) );
+    return array_values( (array) ( $GLOBALS['aobulk_page_hooks'] ?? [] ) );
 }
 
-function edd_bulk_lite_upload_enqueue_scripts( $hook ) {
-    if ( ! in_array( $hook, edd_bulk_lite_admin_page_hooks(), true ) ) {
+function aobulk_upload_enqueue_scripts( $hook ) {
+    if ( ! in_array( $hook, aobulk_admin_page_hooks(), true ) ) {
         return;
     }
 
     wp_enqueue_media();
-    wp_enqueue_script( 'edd-admin-options-js', plugin_dir_url( EDD_BULK_LITE_PLUGIN_FILE ) . 'assets/js/admin-options.js', [ 'jquery' ], EDD_BULK_LITE_PLUGIN_VERSION, true );
-    wp_enqueue_script( 'edd-bulk-upload-js', plugin_dir_url( EDD_BULK_LITE_PLUGIN_FILE ) . 'assets/js/edd-bulk-upload.js', [ 'jquery' ], EDD_BULK_LITE_PLUGIN_VERSION, true );
-    wp_enqueue_style( 'edd-bulk-upload-css', plugin_dir_url( EDD_BULK_LITE_PLUGIN_FILE ) . 'assets/css/edd-bulk-upload.css', [], EDD_BULK_LITE_PLUGIN_VERSION );
+    wp_enqueue_script( 'aobulk-admin-options', plugin_dir_url( AOBULK_PLUGIN_FILE ) . 'assets/js/admin-options.js', [ 'jquery' ], AOBULK_PLUGIN_VERSION, true );
+    wp_enqueue_script( 'aobulk-upload', plugin_dir_url( AOBULK_PLUGIN_FILE ) . 'assets/js/edd-bulk-upload.js', [ 'jquery' ], AOBULK_PLUGIN_VERSION, true );
+    wp_enqueue_style( 'aobulk-admin', plugin_dir_url( AOBULK_PLUGIN_FILE ) . 'assets/css/edd-bulk-upload.css', [], AOBULK_PLUGIN_VERSION );
 
     $vars = [
         'ajax_url'                                             => admin_url( 'admin-ajax.php' ),
-        'nonce'                                                => wp_create_nonce( 'edd_bulk_lite_upload' ),
-        'js_debugging'                                         => get_option( 'edd_bulk_lite_uploader_js_debugging', 'off' ),
-        'edd_bulk_lite_enable_s3_storage'                      => get_option( 'edd_bulk_lite_enable_s3_storage', 'off' ),
-        'edd_bulk_lite_upload_s3_remove_original_after_upload' => get_option( 'edd_bulk_lite_upload_s3_remove_original_after_upload', 'off' ),
-        'pluginUrl'                                            => plugins_url( '/', EDD_BULK_LITE_PLUGIN_FILE ),
+        'nonce'                                                => wp_create_nonce( 'aobulk_upload' ),
+        'js_debugging'                                         => get_option( 'aobulk_uploader_js_debugging', 'off' ),
+        'aobulk_enable_s3_storage'                      => get_option( 'aobulk_enable_s3_storage', 'off' ),
+        'aobulk_upload_s3_remove_original_after_upload' => get_option( 'aobulk_upload_s3_remove_original_after_upload', 'off' ),
+        'pluginUrl'                                            => plugins_url( '/', AOBULK_PLUGIN_FILE ),
     ];
 
-    wp_localize_script( 'edd-bulk-upload-js', 'edd_bulk_lite_upload_vars', $vars );
-    wp_localize_script( 'edd-admin-options-js', 'edd_bulk_lite_admin_vars', $vars );
+    wp_localize_script( 'aobulk-upload', 'aobulk_upload_vars', $vars );
+    wp_localize_script( 'aobulk-admin-options', 'aobulk_admin_vars', $vars );
 }
-add_action( 'admin_enqueue_scripts', 'edd_bulk_lite_upload_enqueue_scripts' );
+add_action( 'admin_enqueue_scripts', 'aobulk_upload_enqueue_scripts' );

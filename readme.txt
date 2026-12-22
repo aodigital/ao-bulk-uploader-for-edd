@@ -1,10 +1,10 @@
 === AO Digital Bulk Uploader & Importer for Easy Digital Downloads ===
 Contributors: aodigitalau
 Tags: bulk upload, easy digital downloads, edd, importer
-Requires at least: 6.0.0
-Tested up to: 7.1
+Requires at least: 6.2
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,15 @@ If you enable Amazon S3 storage, files are uploaded to your own S3 bucket throug
 
 == Changelog ==
 
+= 1.0.3 =
+* Uses its own "aobulk_" prefix for all code, settings and data, so it can't clash with Easy Digital Downloads or the old Lite plugin. Settings and import history from the old Lite plugin are copied across automatically
+* The plugin no longer activates or deactivates any plugin. If the old Lite plugin is still active, a notice offers a button to deactivate it
+* If Easy Digital Downloads isn't active, or the Full version is active, the plugin pauses itself and shows a notice instead of deactivating
+* Explicit nonce and permission checks on every request handler, including the batch filter links on the Downloads screen
+* WordPress core admin files are only loaded when needed
+* The upgrade panel now only appears on the plugin's dashboard page
+* Requires WordPress 6.2 or later (the same as Easy Digital Downloads); tested up to WordPress 7.2
+
 = 1.0.2 =
 * Security: original (paid) files are now stored in Easy Digital Downloads' protected folder by default; only the thumbnail and preview are public. Previously the full-resolution original sat next to its public preview and could be downloaded for free by editing the preview URL
 * Security: generated import CSVs (which list every download URL) now get random names in a folder blocked from the web, are downloaded through a nonce-protected admin link, and are cleaned up after 7 days
@@ -103,6 +112,9 @@ If you enable Amazon S3 storage, files are uploaded to your own S3 bucket throug
 * Integration with Amazon S3 for remote storage
 
 == Upgrade Notice ==
+
+= 1.0.3 =
+Settings and import history from the old Lite plugin are copied across automatically. If the old plugin is still active, use the notice's button to deactivate it.
 
 = 1.0.2 =
 Important security update: paid original files are now kept in Easy Digital Downloads' protected folder. After updating, run Options > Protect existing files to secure items imported with earlier versions.

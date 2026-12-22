@@ -4,39 +4,39 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-// phpcs:disable WordPress.Security.NonceVerification.Missing -- every AJAX handler in this file calls edd_bulk_lite_verify_ajax_request() (capability + nonce) before reading $_POST.
 
-function edd_bulk_lite_upload_admin_page() {
+function aobulk_upload_admin_page() {
     // Add the main menu item
-    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_menu_page(
+    $GLOBALS['aobulk_page_hooks'][] = add_menu_page(
         'AO Bulk Uploader', // Page title
         'AO Bulk Uploader', // Menu title
         'manage_options', // Capability
-        'edd-bulk-uploader', // Menu slug
-        'edd_bulk_lite_upload_page_content', // Callback function
+        'aobulk-dashboard', // Menu slug
+        'aobulk_upload_page_content', // Callback function
         'dashicons-upload', // Icon
         58 // Position
     );
 
     // Add the first submenu item (Dashboard)
-    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_submenu_page(
-        'edd-bulk-uploader',
+    $GLOBALS['aobulk_page_hooks'][] = add_submenu_page(
+        'aobulk-dashboard',
         'Dashboard',
         'Dashboard',
         'manage_options',
-        'edd-bulk-uploader', 
-        'edd_bulk_lite_upload_page_content'
+        'aobulk-dashboard', 
+        'aobulk_upload_page_content'
     );
 }
-add_action('admin_menu', 'edd_bulk_lite_upload_admin_page');
+add_action('admin_menu', 'aobulk_upload_admin_page');
 
-function edd_bulk_lite_upload_page_content() {
+function aobulk_upload_page_content() {
     if (
         isset($_SERVER['REQUEST_METHOD']) &&
         $_SERVER['REQUEST_METHOD'] === 'POST' &&
-        isset($_POST['edd_bulk_lite_form_submit']) &&
-        isset($_POST['edd_bulk_lite_nonce']) &&
-        wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['edd_bulk_lite_nonce'])), 'edd_bulk_lite_upload')
+        isset($_POST['aobulk_form_submit']) &&
+        current_user_can('manage_options') &&
+        isset($_POST['aobulk_nonce']) &&
+        wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['aobulk_nonce'])), 'aobulk_upload')
     ) {
         $message = '';
         $error = false;
@@ -79,7 +79,9 @@ function edd_bulk_lite_upload_page_content() {
                 $destination = trailingslashit($upload_dir['path']) . $original_filename;
 
                 if (!function_exists('wp_handle_upload')) {
-                    require_once ABSPATH . 'wp-admin/includes/file.php';
+                    if ( ! function_exists( 'wp_handle_upload' ) ) {
+                        require_once ABSPATH . 'wp-admin/includes/file.php';
+                    }
                 }
 
                 $upload_overrides = ['test_form' => false]; // Disable form field validation as it's not a regular form upload.
@@ -139,13 +141,13 @@ function edd_bulk_lite_upload_page_content() {
         </p>
         <div class="edd-bulk-intro-buttons">
             <a href="<?php echo esc_url(admin_url('edit.php?post_type=download')); ?>" class="edd-bulk-button">View My Download Items</a>
-            <a href="<?php echo esc_url(admin_url('admin.php?page=bulk-upload-image-video')); ?>" class="edd-bulk-button">Bulk Upload Images & Video</a>
-            <a href="<?php echo esc_url(admin_url('admin.php?page=bulk-upload-options')); ?>" class="edd-bulk-button">Update Options</a>
+            <a href="<?php echo esc_url(admin_url('admin.php?page=aobulk-upload')); ?>" class="edd-bulk-button">Bulk Upload Images & Video</a>
+            <a href="<?php echo esc_url(admin_url('admin.php?page=aobulk-options')); ?>" class="edd-bulk-button">Update Options</a>
         </div>
     </div>
 
 
-    <?php edd_bulk_lite_upsell_panel(); ?>
+    <?php aobulk_upsell_panel(); ?>
     <div class="halfWidthColLeft">
     <div class="edd-plugin-sound-check">
     <h2 class="edd-plugin-sound-check-heading">Plugin Sound Check</h2>
@@ -211,7 +213,7 @@ function edd_bulk_lite_upload_page_content() {
             <p>If you need help with anything, want to submit a bug report, suggestions, feedback or a picture or your cat.  You can use the form below.  Just make sure your website is set up to send emails</p>
             <div class="name-email-row">
                 <p>
-                    <input type="hidden" name="edd_bulk_lite_nonce" value="<?php echo esc_attr(wp_create_nonce('edd_bulk_lite_upload')); ?>">
+                    <input type="hidden" name="aobulk_nonce" value="<?php echo esc_attr(wp_create_nonce('aobulk_upload')); ?>">
                     <label for="name">Name (required):</label><br>
 
                     <input type="text" id="name" name="name" required>
@@ -241,7 +243,7 @@ function edd_bulk_lite_upload_page_content() {
                 <input type="file" id="file_upload" name="file_upload" accept=".jpg,.jpeg,.png,.gif,.mp4,.txt,.pdf">
             </p>
             <p>
-                <button type="submit" name="edd_bulk_lite_form_submit">Submit</button>
+                <button type="submit" name="aobulk_form_submit">Submit</button>
             </p>
         </form>
 
@@ -252,25 +254,24 @@ function edd_bulk_lite_upload_page_content() {
 
 
 // Add submenu item under the main admin page
-function edd_bulk_lite_upload_add_uploader_submenu() {
-    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_submenu_page(
-        'edd-bulk-uploader',
+function aobulk_upload_add_uploader_submenu() {
+    $GLOBALS['aobulk_page_hooks'][] = add_submenu_page(
+        'aobulk-dashboard',
         'Bulk Upload Images & Video',
         'Bulk Upload',         
         'manage_options',                
-        'bulk-upload-image-video',         
-        'edd_bulk_lite_upload_media_uploader_page'  
+        'aobulk-upload',         
+        'aobulk_upload_media_uploader_page'  
     );
 }
-add_action('admin_menu', 'edd_bulk_lite_upload_add_uploader_submenu');
+add_action('admin_menu', 'aobulk_upload_add_uploader_submenu');
 
-function edd_bulk_lite_upload_media_uploader_page() {
+function aobulk_upload_media_uploader_page() {
 
        ?>
     <div class="eddBulkwrap">
         <h1>Bulk Upload Images &amp; Video</h1>
         
-        <?php edd_bulk_lite_upsell_panel(); ?>
         
 
         <div id="edd-upload-area">
@@ -343,32 +344,31 @@ function edd_bulk_lite_upload_media_uploader_page() {
 }
 
 // Add submenu item under the main admin page
-function edd_bulk_lite_upload_add_options_submenu() {
-    $GLOBALS['edd_bulk_lite_page_hooks'][] = add_submenu_page(
-        'edd-bulk-uploader',              // Parent slug
+function aobulk_upload_add_options_submenu() {
+    $GLOBALS['aobulk_page_hooks'][] = add_submenu_page(
+        'aobulk-dashboard',              // Parent slug
         'Bulk Uploader Options',          // Page title
         'Options',                        // Menu title
         'manage_options',                 // Capability
-        'bulk-upload-options',          // Menu slug
-        'edd_bulk_lite_upload_options_page'  // Callback function
+        'aobulk-options',          // Menu slug
+        'aobulk_upload_options_page'  // Callback function
     );
 }
-add_action('admin_menu', 'edd_bulk_lite_upload_add_options_submenu');
+add_action('admin_menu', 'aobulk_upload_add_options_submenu');
 
-function edd_bulk_lite_upload_options_page() {
+function aobulk_upload_options_page() {
     // Check user capabilities
     if (!current_user_can('manage_options')) {
         return;
     }
 
-    $enable_s3_storage = get_option('edd_bulk_lite_enable_s3_storage', 'off');
+    $enable_s3_storage = get_option('aobulk_enable_s3_storage', 'off');
     $is_edd_s3_active = is_plugin_active('edd-amazon-s3/edd_s3.php');
 
     ?>
     <div class="eddBulkwrap">
         <h1>Bulk Uploader Options</h1>
         <p>Settings for bulk uploads, storage and importing.</p>
-        <?php edd_bulk_lite_upsell_panel(); ?>       
         <form method="post" action="">
             <div class="edd-bulk-option-sections-containers">
                 <h2>Basic Settings</h2>
@@ -386,7 +386,7 @@ function edd_bulk_lite_upload_options_page() {
                                         type="checkbox"
                                         id="enable_php_debugging"
                                         name="enable_php_debugging"
-                                        <?php echo get_option('edd_bulk_lite_uploader_php_debugging') === 'on' ? 'checked' : ''; ?>
+                                        <?php echo get_option('aobulk_uploader_php_debugging') === 'on' ? 'checked' : ''; ?>
                                     />
                                     <span class="slider round"></span>
                                     
@@ -407,7 +407,7 @@ function edd_bulk_lite_upload_options_page() {
                                         type="checkbox"
                                         id="enable_js_console_debugging"
                                         name="enable_js_console_debugging"
-                                        <?php echo get_option('edd_bulk_lite_uploader_js_debugging') === 'on' ? 'checked' : ''; ?>
+                                        <?php echo get_option('aobulk_uploader_js_debugging') === 'on' ? 'checked' : ''; ?>
                                     />
                                     <span class="slider round"></span>
                                     
@@ -435,7 +435,7 @@ function edd_bulk_lite_upload_options_page() {
                                         type="checkbox"
                                         id="enable_s3_storage"
                                         name="enable_s3_storage"
-                                        <?php echo get_option('edd_bulk_lite_enable_s3_storage') === 'on' ? 'checked' : ''; ?>
+                                        <?php echo get_option('aobulk_enable_s3_storage') === 'on' ? 'checked' : ''; ?>
                                         <?php echo !$is_edd_s3_active ? 'disabled' : ''; ?>
                                     />
                                     <span class="slider round"></span>
@@ -461,8 +461,8 @@ function edd_bulk_lite_upload_options_page() {
                                         type="checkbox"
                                         id="remove_original_after_upload"
                                         name="remove_original_after_upload"
-                                        <?php echo get_option('edd_bulk_lite_s3_remove_original_after_upload') === 'on' ? 'checked' : ''; ?>
-                                        <?php echo get_option('edd_bulk_lite_enable_s3_storage') !== 'on' ? 'disabled' : ''; ?>
+                                        <?php echo get_option('aobulk_s3_remove_original_after_upload') === 'on' ? 'checked' : ''; ?>
+                                        <?php echo get_option('aobulk_enable_s3_storage') !== 'on' ? 'disabled' : ''; ?>
                                     />
                                     <span class="slider round"></span>
                                 </label>
@@ -485,30 +485,30 @@ function edd_bulk_lite_upload_options_page() {
                 <h2>Storage &amp; Import</h2>
                 <table class="form-table">
                     <tr>
-                        <th scope="row"><label for="edd_bulk_protect_originals">Protect original files</label></th>
+                        <th scope="row"><label for="aobulk_protect_originals">Protect original files</label></th>
                         <td>
                             <label class="switch">
-                                <input type="checkbox" id="edd_bulk_protect_originals" class="edd-bulk-setting-toggle" data-setting="protect_originals" <?php checked( get_option( 'edd_bulk_lite_upload_protect_originals', 'on' ), 'on' ); ?> />
+                                <input type="checkbox" id="aobulk_protect_originals" class="edd-bulk-setting-toggle" data-setting="protect_originals" <?php checked( get_option( 'aobulk_upload_protect_originals', 'on' ), 'on' ); ?> />
                                 <span class="slider round"></span>
                             </label>
                         </td>
                         <td><span>Stores the full-resolution original (the file customers pay for) in Easy Digital Downloads' protected folder, so it can only be downloaded through a purchase link. Only the thumbnail and preview are public. Strongly recommended.</span></td>
                     </tr>
                     <tr>
-                        <th scope="row"><label for="edd_bulk_import_status">Status for imported items</label></th>
+                        <th scope="row"><label for="aobulk_import_status">Status for imported items</label></th>
                         <td>
-                            <select id="edd_bulk_import_status" class="edd-bulk-setting-select" data-setting="import_status">
-                                <option value="draft" <?php selected( get_option( 'edd_bulk_lite_upload_import_status', 'draft' ), 'draft' ); ?>>Draft</option>
-                                <option value="publish" <?php selected( get_option( 'edd_bulk_lite_upload_import_status', 'draft' ), 'publish' ); ?>>Published</option>
+                            <select id="aobulk_import_status" class="edd-bulk-setting-select" data-setting="import_status">
+                                <option value="draft" <?php selected( get_option( 'aobulk_upload_import_status', 'draft' ), 'draft' ); ?>>Draft</option>
+                                <option value="publish" <?php selected( get_option( 'aobulk_upload_import_status', 'draft' ), 'publish' ); ?>>Published</option>
                             </select>
                         </td>
                         <td><span>Items with no price are always imported as drafts, so nothing goes live by accident.</span></td>
                     </tr>
                     <tr>
-                        <th scope="row"><label for="edd_bulk_skip_duplicates">Skip duplicate files</label></th>
+                        <th scope="row"><label for="aobulk_skip_duplicates">Skip duplicate files</label></th>
                         <td>
                             <label class="switch">
-                                <input type="checkbox" id="edd_bulk_skip_duplicates" class="edd-bulk-setting-toggle" data-setting="skip_duplicates" <?php checked( get_option( 'edd_bulk_lite_upload_skip_duplicates', 'on' ), 'on' ); ?> />
+                                <input type="checkbox" id="aobulk_skip_duplicates" class="edd-bulk-setting-toggle" data-setting="skip_duplicates" <?php checked( get_option( 'aobulk_upload_skip_duplicates', 'on' ), 'on' ); ?> />
                                 <span class="slider round"></span>
                             </label>
                         </td>
@@ -539,13 +539,13 @@ function edd_bulk_lite_upload_options_page() {
  * this plugin's own pages. Nothing in Lite is locked or disabled; these
  * features simply aren't part of the free plugin.
  */
-function edd_bulk_lite_upsell_panel() {
-    if ( get_user_meta( get_current_user_id(), 'edd_bulk_lite_upsell_dismissed', true ) ) {
+function aobulk_upsell_panel() {
+    if ( get_user_meta( get_current_user_id(), 'aobulk_upsell_dismissed', true ) ) {
         return;
     }
     ?>
-    <div class="notice notice-info edd-bulk-lite-upsell" style="margin:15px 0;padding:12px 15px;">
-        <button type="button" class="notice-dismiss edd-bulk-lite-upsell-dismiss"><span class="screen-reader-text">Dismiss this notice.</span></button>
+    <div class="notice notice-info aobulk-upsell" style="margin:15px 0;padding:12px 15px;">
+        <button type="button" class="notice-dismiss aobulk-upsell-dismiss"><span class="screen-reader-text">Dismiss this notice.</span></button>
         <p><strong>More in the Full version</strong></p>
         <ul style="list-style:disc;margin-left:20px;">
             <li>Automatic watermarking of preview images (position, size, opacity, tiling)</li>
@@ -559,12 +559,17 @@ function edd_bulk_lite_upsell_panel() {
     <?php
 }
 
-function edd_bulk_lite_dismiss_upsell_callback() {
-    edd_bulk_lite_verify_ajax_request();
-    update_user_meta( get_current_user_id(), 'edd_bulk_lite_upsell_dismissed', 1 );
+function aobulk_dismiss_upsell_callback() {
+    if ( ! isset( $_POST['aobulk_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aobulk_upload_nonce'] ) ), 'aobulk_upload' ) ) {
+        wp_send_json_error( [ 'message' => 'Invalid nonce. Please reload the page and try again.' ], 403 );
+    }
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_send_json_error( [ 'message' => 'You are not authorized to perform this action.' ], 403 );
+    }
+    update_user_meta( get_current_user_id(), 'aobulk_upsell_dismissed', 1 );
     wp_send_json_success();
 }
-add_action( 'wp_ajax_edd_bulk_lite_dismiss_upsell', 'edd_bulk_lite_dismiss_upsell_callback' );
+add_action( 'wp_ajax_aobulk_dismiss_upsell', 'aobulk_dismiss_upsell_callback' );
 
 require_once __DIR__ . '/admin-page-functions.php';
 

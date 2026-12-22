@@ -4,12 +4,11 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-// phpcs:disable WordPress.Security.NonceVerification.Missing -- every AJAX handler in this file calls edd_bulk_lite_verify_ajax_request() (capability + nonce) before reading $_POST.
 
 /**
  * Reverses the spreadsheet-formula escaping applied when the CSV was written.
  */
-function edd_bulk_lite_csv_unescape_cell( $value ) {
+function aobulk_csv_unescape_cell( $value ) {
     if ( is_string( $value ) && strlen( $value ) > 1 && $value[0] === "'" && in_array( $value[1], [ '=', '+', '-', '@', "\t", "\r" ], true ) ) {
         return substr( $value, 1 );
     }
@@ -22,8 +21,13 @@ function edd_bulk_lite_csv_unescape_cell( $value ) {
  * The client passes back the byte position returned by the previous chunk,
  * so each request reads only its own rows instead of re-parsing the file.
  */
-function edd_bulk_lite_upload_confirm_import_callback() {
-    edd_bulk_lite_verify_ajax_request();
+function aobulk_upload_confirm_import_callback() {
+    if ( ! isset( $_POST['aobulk_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aobulk_upload_nonce'] ) ), 'aobulk_upload' ) ) {
+        wp_send_json_error( [ 'message' => 'Invalid nonce. Please reload the page and try again.' ], 403 );
+    }
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_send_json_error( [ 'message' => 'You are not authorized to perform this action.' ], 403 );
+    }
 
     $csv_name   = isset( $_POST['csv_file'] ) ? sanitize_file_name( wp_unslash( $_POST['csv_file'] ) ) : '';
     $file_pos   = isset( $_POST['file_pos'] ) ? max( 0, (int) $_POST['file_pos'] ) : 0;
@@ -31,13 +35,13 @@ function edd_bulk_lite_upload_confirm_import_callback() {
     $chunk_size = min( 20, max( 1, $chunk_size ) );
     $batch_id   = isset( $_POST['batch_id'] ) ? sanitize_key( wp_unslash( $_POST['batch_id'] ) ) : '';
 
-    $csv_path = edd_bulk_lite_csv_path_from_name( $csv_name );
+    $csv_path = aobulk_csv_path_from_name( $csv_name );
     if ( ! $csv_path ) {
         wp_send_json_error( [ 'message' => 'CSV file is missing or invalid.' ] );
     }
 
-    if ( ! preg_match( '/^edd_bulk_lite_[a-z0-9_]+$/', $batch_id ) ) {
-        $batch_id = 'edd_bulk_lite_' . gmdate( 'YmdHis' ) . '_' . strtolower( wp_generate_password( 6, false, false ) );
+    if ( ! preg_match( '/^aobulk_[a-z0-9_]+$/', $batch_id ) ) {
+        $batch_id = 'aobulk_' . gmdate( 'YmdHis' ) . '_' . strtolower( wp_generate_password( 6, false, false ) );
     }
 
     // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
@@ -59,25 +63,31 @@ function edd_bulk_lite_upload_confirm_import_callback() {
 
     $rows = [];
     while ( count( $rows ) < $chunk_size && ( $data = fgetcsv( $handle, 0, ',', '"', '' ) ) !== false ) {
-        if ( count( array_filter( $data, 'edd_bulk_lite_cell_has_value' ) ) === 0 ) {
+        if ( count( array_filter( $data, 'aobulk_cell_has_value' ) ) === 0 ) {
             continue; // Blank line.
         }
         if ( count( $data ) !== count( $headers ) ) {
-            edd_bulk_lite_log( 'Skipped malformed CSV row (column count mismatch).' );
+            aobulk_log( 'Skipped malformed CSV row (column count mismatch).' );
             continue;
         }
-        $rows[] = array_combine( $headers, array_map( 'edd_bulk_lite_csv_unescape_cell', $data ) );
+        $rows[] = array_combine( $headers, array_map( 'aobulk_csv_unescape_cell', $data ) );
     }
     $next_pos  = ftell( $handle );
     $completed = feof( $handle ) || fgetcsv( $handle, 0, ',', '"', '' ) === false;
     fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streamed CSV (fgetcsv/fputcsv with byte offsets); WP_Filesystem has no streaming API.
 
-    require_once ABSPATH . 'wp-admin/includes/file.php';
-    require_once ABSPATH . 'wp-admin/includes/media.php';
-    require_once ABSPATH . 'wp-admin/includes/image.php';
+    if ( ! function_exists( 'download_url' ) ) {
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+    }
+    if ( ! function_exists( 'media_sideload_image' ) ) {
+        require_once ABSPATH . 'wp-admin/includes/media.php';
+    }
+    if ( ! function_exists( 'wp_generate_attachment_metadata' ) ) {
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+    }
 
-    $default_status = get_option( 'edd_bulk_lite_upload_import_status', 'draft' ) === 'publish' ? 'publish' : 'draft';
-    $skip_duplicates = get_option( 'edd_bulk_lite_upload_skip_duplicates', 'on' ) === 'on';
+    $default_status = get_option( 'aobulk_upload_import_status', 'draft' ) === 'publish' ? 'publish' : 'draft';
+    $skip_duplicates = get_option( 'aobulk_upload_skip_duplicates', 'on' ) === 'on';
     $imported       = 0;
     $warnings       = [];
 
@@ -90,9 +100,9 @@ function edd_bulk_lite_upload_confirm_import_callback() {
 
         // Skip files that are already sold as a download in the store.
         $download_url_raw = esc_url_raw( $post_data['download_url'] ?? '' );
-        $file_hash        = $download_url_raw ? edd_bulk_lite_get_file_hash( $download_url_raw ) : '';
+        $file_hash        = $download_url_raw ? aobulk_get_file_hash( $download_url_raw ) : '';
         if ( $file_hash && $skip_duplicates ) {
-            $existing = edd_bulk_lite_find_download_by_hash( $file_hash );
+            $existing = aobulk_find_download_by_hash( $file_hash );
             if ( $existing ) {
                 $warnings[] = sprintf( '%s: skipped, the same file is already in "%s".', $title, get_the_title( $existing ) );
                 continue;
@@ -118,7 +128,7 @@ function edd_bulk_lite_upload_confirm_import_callback() {
 
         if ( is_wp_error( $download_id ) ) {
             $warnings[] = $title . ': ' . $download_id->get_error_message();
-            edd_bulk_lite_log( 'Error creating download: ' . $download_id->get_error_message() );
+            aobulk_log( 'Error creating download: ' . $download_id->get_error_message() );
             continue;
         }
 
@@ -126,12 +136,12 @@ function edd_bulk_lite_upload_confirm_import_callback() {
         // downloading a second copy of it.
         $image_url = esc_url_raw( $post_data['image_url'] ?? '' );
         if ( $image_url ) {
-            $local    = edd_bulk_lite_upload_resolve_safe_upload_file( $image_url );
+            $local    = aobulk_upload_resolve_safe_upload_file( $image_url );
             $thumb_id = 0;
             if ( $local ) {
                 $local_type = (string) wp_check_filetype( $local )['type'];
                 if ( strpos( $local_type, 'image/' ) === 0 ) {
-                    $thumb_id = edd_bulk_lite_attach_local_file( $local, $download_id );
+                    $thumb_id = aobulk_attach_local_file( $local, $download_id );
                 }
             } else {
                 $thumb_id = media_sideload_image( $image_url, $download_id, null, 'id' );
@@ -166,7 +176,7 @@ function edd_bulk_lite_upload_confirm_import_callback() {
         }
 
         if ( $missing_price ) {
-            update_post_meta( $download_id, '_edd_bulk_missing_price', 1 );
+            update_post_meta( $download_id, '_aobulk_missing_price', 1 );
             $warnings[] = $title . ': no price set, saved as a draft.';
         } else {
             update_post_meta( $download_id, 'edd_price', edd_sanitize_amount( $price_raw ) );
@@ -192,20 +202,14 @@ function edd_bulk_lite_upload_confirm_import_callback() {
             update_post_meta( $download_id, 'edd_download_files', $files );
         }
 
-        update_post_meta( $download_id, 'edd_bulk_lite_upload_batch', $batch_id );
+        update_post_meta( $download_id, 'aobulk_upload_batch', $batch_id );
         if ( $file_hash ) {
-            update_post_meta( $download_id, '_edd_bulk_file_hash', $file_hash );
+            update_post_meta( $download_id, '_aobulk_file_hash', $file_hash );
         }
         $imported++;
     }
 
-    $redirect = add_query_arg(
-        [
-            'post_type'      => 'download',
-            'edd_bulk_lite_batch' => $batch_id,
-        ],
-        admin_url( 'edit.php' )
-    );
+    $redirect = aobulk_batch_view_url( $batch_id );
 
     wp_send_json_success(
         [
@@ -219,56 +223,90 @@ function edd_bulk_lite_upload_confirm_import_callback() {
         ]
     );
 }
-add_action( 'wp_ajax_edd_bulk_lite_upload_confirm_import', 'edd_bulk_lite_upload_confirm_import_callback' );
+add_action( 'wp_ajax_aobulk_upload_confirm_import', 'aobulk_upload_confirm_import_callback' );
 
 /**
- * Lets the Downloads list be filtered to a single import batch
- * (edit.php?post_type=download&edd_bulk_lite_batch=...).
+ * Link to the Downloads list filtered to one import batch. Carries a nonce,
+ * which the filter and notice below verify.
  */
-function edd_bulk_lite_filter_downloads_by_batch( $query ) {
-    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filter.
-    if ( ! is_admin() || ! $query->is_main_query() || empty( $_GET['edd_bulk_lite_batch'] ) ) {
-        return;
-    }
-    if ( $query->get( 'post_type' ) !== 'download' ) {
-        return;
-    }
-    $query->set( 'meta_key', 'edd_bulk_lite_upload_batch' );
-    $query->set( 'meta_value', sanitize_key( wp_unslash( $_GET['edd_bulk_lite_batch'] ) ) );
+function aobulk_batch_view_url( $batch_id, $extra = [] ) {
+    return add_query_arg(
+        array_merge(
+            [
+                'post_type'          => 'download',
+                'aobulk_batch'       => $batch_id,
+                'aobulk_batch_nonce' => wp_create_nonce( 'aobulk_view_batch' ),
+            ],
+            $extra
+        ),
+        admin_url( 'edit.php' )
+    );
 }
-add_action( 'pre_get_posts', 'edd_bulk_lite_filter_downloads_by_batch' );
+
+/**
+ * The batch ID requested on the Downloads screen, or '' if absent, the nonce
+ * is invalid, or the user may not manage the plugin.
+ */
+function aobulk_requested_batch() {
+    if ( empty( $_GET['aobulk_batch'] ) || ! isset( $_GET['aobulk_batch_nonce'] ) ) {
+        return '';
+    }
+    if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['aobulk_batch_nonce'] ) ), 'aobulk_view_batch' ) ) {
+        return '';
+    }
+    if ( ! current_user_can( 'manage_options' ) ) {
+        return '';
+    }
+    return sanitize_key( wp_unslash( $_GET['aobulk_batch'] ) );
+}
+
+/**
+ * Lets the Downloads list be filtered to a single import batch.
+ */
+function aobulk_filter_downloads_by_batch( $query ) {
+    if ( ! is_admin() || ! $query->is_main_query() || $query->get( 'post_type' ) !== 'download' ) {
+        return;
+    }
+    $batch_id = aobulk_requested_batch();
+    if ( $batch_id === '' ) {
+        return;
+    }
+    $query->set( 'meta_key', 'aobulk_upload_batch' ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- admin-only list filter.
+    $query->set( 'meta_value', $batch_id ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- admin-only list filter.
+}
+add_action( 'pre_get_posts', 'aobulk_filter_downloads_by_batch' );
 
 /**
  * MD5 of a download file: read from the upload's stored fingerprint, or
  * computed from the local file. Remote (e.g. S3) files return ''.
  */
-function edd_bulk_lite_get_file_hash( $download_url ) {
+function aobulk_get_file_hash( $download_url ) {
     $attachment_id = attachment_url_to_postid( $download_url );
     if ( $attachment_id ) {
-        $hash = get_post_meta( $attachment_id, '_edd_bulk_file_hash', true );
+        $hash = get_post_meta( $attachment_id, '_aobulk_file_hash', true );
         if ( $hash ) {
             return $hash;
         }
     }
-    $path = edd_bulk_lite_upload_resolve_safe_upload_file( $download_url );
+    $path = aobulk_upload_resolve_safe_upload_file( $download_url );
     if ( $path ) {
         return (string) md5_file( $path );
     }
     // Files moved to S3: look up the fingerprint recorded at upload time.
-    $map = get_option( 'edd_bulk_lite_remote_file_hashes', [] );
+    $map = get_option( 'aobulk_remote_file_hashes', [] );
     return is_array( $map ) ? (string) ( $map[ strtok( $download_url, '?' ) ] ?? '' ) : '';
 }
 
 /**
  * ID of an existing (non-trashed) download with the given file hash, or 0.
  */
-function edd_bulk_lite_find_download_by_hash( $hash ) {
+function aobulk_find_download_by_hash( $hash ) {
     $ids = get_posts(
         [
             'post_type'      => 'download',
             'post_status'    => [ 'publish', 'draft', 'pending', 'private', 'future' ],
-            'meta_key'       => '_edd_bulk_file_hash',
-            'meta_value'     => $hash,
+            'meta_key'       => '_aobulk_file_hash', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- admin-only lookup of one import batch.
+            'meta_value'     => $hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- admin-only lookup of one import batch.
             'fields'         => 'ids',
             'posts_per_page' => 1,
             'no_found_rows'  => true,
@@ -280,17 +318,16 @@ function edd_bulk_lite_find_download_by_hash( $hash ) {
 /**
  * Notice on a batch-filtered Downloads list, with a one-click rollback.
  */
-function edd_bulk_lite_batch_admin_notice() {
-    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only notice; the destructive action has its own nonce.
-    $screen = get_current_screen();
-    if ( ! $screen || $screen->id !== 'edit-download' || empty( $_GET['edd_bulk_lite_batch'] ) || ! current_user_can( 'manage_options' ) ) {
+function aobulk_batch_admin_notice() {
+    $screen   = get_current_screen();
+    $batch_id = aobulk_requested_batch();
+    if ( ! $screen || $screen->id !== 'edit-download' || $batch_id === '' ) {
         return;
     }
-    $batch_id = sanitize_key( wp_unslash( $_GET['edd_bulk_lite_batch'] ) );
-    $count    = count( edd_bulk_lite_get_batch_download_ids( $batch_id ) );
+    $count    = count( aobulk_get_batch_download_ids( $batch_id ) );
 
-    if ( isset( $_GET['edd_bulk_lite_trashed'] ) ) {
-        printf( '<div class="notice notice-success is-dismissible"><p>%d item(s) from this import were moved to the Trash. You can restore them from the Trash if needed.</p></div>', (int) $_GET['edd_bulk_lite_trashed'] );
+    if ( isset( $_GET['aobulk_trashed'], $_GET['aobulk_batch_nonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['aobulk_batch_nonce'] ) ), 'aobulk_view_batch' ) ) {
+        printf( '<div class="notice notice-success is-dismissible"><p>%d item(s) from this import were moved to the Trash. You can restore them from the Trash if needed.</p></div>', absint( $_GET['aobulk_trashed'] ) );
     }
     if ( ! $count ) {
         return;
@@ -300,9 +337,9 @@ function edd_bulk_lite_batch_admin_notice() {
         [
             'post_type'      => 'download',
             'post_status'    => 'any',
-            'meta_query'     => [
-                [ 'key' => 'edd_bulk_lite_upload_batch', 'value' => $batch_id ],
-                [ 'key' => '_edd_bulk_missing_price', 'compare' => 'EXISTS' ],
+            'meta_query'     => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- admin-only lookup of one import batch.
+                [ 'key' => 'aobulk_upload_batch', 'value' => $batch_id ],
+                [ 'key' => '_aobulk_missing_price', 'compare' => 'EXISTS' ],
             ],
             'fields'         => 'ids',
             'posts_per_page' => -1,
@@ -310,8 +347,8 @@ function edd_bulk_lite_batch_admin_notice() {
     );
 
     $rollback_url = wp_nonce_url(
-        add_query_arg( [ 'action' => 'edd_bulk_lite_trash_batch', 'batch' => $batch_id ], admin_url( 'admin-post.php' ) ),
-        'edd_bulk_lite_trash_batch_' . $batch_id
+        add_query_arg( [ 'action' => 'aobulk_trash_batch', 'batch' => $batch_id ], admin_url( 'admin-post.php' ) ),
+        'aobulk_trash_batch_' . $batch_id
     );
     ?>
     <div class="notice notice-info">
@@ -327,41 +364,36 @@ function edd_bulk_lite_batch_admin_notice() {
     </div>
     <?php
 }
-add_action( 'admin_notices', 'edd_bulk_lite_batch_admin_notice' );
+add_action( 'admin_notices', 'aobulk_batch_admin_notice' );
 
-function edd_bulk_lite_get_batch_download_ids( $batch_id ) {
+function aobulk_get_batch_download_ids( $batch_id ) {
     return get_posts(
         [
             'post_type'      => 'download',
             'post_status'    => [ 'publish', 'draft', 'pending', 'private', 'future' ],
-            'meta_key'       => 'edd_bulk_lite_upload_batch',
-            'meta_value'     => $batch_id,
+            'meta_key'       => 'aobulk_upload_batch', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- admin-only lookup of one import batch.
+            'meta_value'     => $batch_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- admin-only lookup of one import batch.
             'fields'         => 'ids',
             'posts_per_page' => -1,
         ]
     );
 }
 
-function edd_bulk_lite_trash_batch_handler() {
+function aobulk_trash_batch_handler() {
     $batch_id = isset( $_GET['batch'] ) ? sanitize_key( wp_unslash( $_GET['batch'] ) ) : '';
     if ( ! current_user_can( 'manage_options' ) || ! $batch_id ) {
         wp_die( 'You are not authorized to perform this action.', 403 );
     }
-    check_admin_referer( 'edd_bulk_lite_trash_batch_' . $batch_id );
+    check_admin_referer( 'aobulk_trash_batch_' . $batch_id );
 
     $trashed = 0;
-    foreach ( edd_bulk_lite_get_batch_download_ids( $batch_id ) as $id ) {
+    foreach ( aobulk_get_batch_download_ids( $batch_id ) as $id ) {
         if ( wp_trash_post( $id ) ) {
             $trashed++;
         }
     }
 
-    wp_safe_redirect(
-        add_query_arg(
-            [ 'post_type' => 'download', 'edd_bulk_lite_batch' => $batch_id, 'edd_bulk_lite_trashed' => $trashed ],
-            admin_url( 'edit.php' )
-        )
-    );
+    wp_safe_redirect( aobulk_batch_view_url( $batch_id, [ 'aobulk_trashed' => $trashed ] ) );
     exit;
 }
-add_action( 'admin_post_edd_bulk_lite_trash_batch', 'edd_bulk_lite_trash_batch_handler' );
+add_action( 'admin_post_aobulk_trash_batch', 'aobulk_trash_batch_handler' );

@@ -4,7 +4,6 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-// phpcs:disable WordPress.Security.NonceVerification.Missing -- every AJAX handler in this file calls edd_bulk_lite_verify_ajax_request() (capability + nonce) before reading $_POST.
 
 /**
  * Handles one or more uploaded images/videos.
@@ -16,20 +15,28 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - Public previews (thumbnail + 1920px preview, or a short video clip and
  *   poster frame) are written to the normal public uploads folder.
  */
-function edd_bulk_lite_upload_handle_file_uploads_callback() {
-    edd_bulk_lite_verify_ajax_request();
+function aobulk_upload_handle_file_uploads_callback() {
+    if ( ! isset( $_POST['aobulk_upload_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['aobulk_upload_nonce'] ) ), 'aobulk_upload' ) ) {
+        wp_send_json_error( [ 'message' => 'Invalid nonce. Please reload the page and try again.' ], 403 );
+    }
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_send_json_error( [ 'message' => 'You are not authorized to perform this action.' ], 403 );
+    }
 
     if ( empty( $_FILES['edd_files'] ) || ! is_array( $_FILES['edd_files']['name'] ?? null ) ) {
         wp_send_json_error( [ 'message' => 'No files received.' ] );
     }
 
-    require_once ABSPATH . 'wp-admin/includes/file.php';
-    require_once ABSPATH . 'wp-admin/includes/image.php';
-    require_once ABSPATH . 'wp-admin/includes/media.php';
+    if ( ! function_exists( 'wp_handle_upload' ) ) {
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+    }
+    if ( ! function_exists( 'wp_generate_attachment_metadata' ) ) {
+        require_once ABSPATH . 'wp-admin/includes/image.php';
+    }
 
     // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- handed to wp_handle_upload() which validates it.
     $uploaded_files = $_FILES['edd_files'];
-    $protect        = edd_bulk_lite_protect_originals_enabled();
+    $protect        = aobulk_protect_originals_enabled();
     $file_urls      = [];
     $errors         = [];
 
@@ -64,7 +71,7 @@ function edd_bulk_lite_upload_handle_file_uploads_callback() {
 
         if ( empty( $upload['file'] ) || isset( $upload['error'] ) ) {
             $errors[] = $file['name'] . ': ' . ( $upload['error'] ?? 'upload failed.' );
-            edd_bulk_lite_log( 'File upload failed: ' . ( $upload['error'] ?? 'unknown' ) );
+            aobulk_log( 'File upload failed: ' . ( $upload['error'] ?? 'unknown' ) );
             continue;
         }
 
@@ -110,9 +117,9 @@ function edd_bulk_lite_upload_handle_file_uploads_callback() {
         $previews      = [];
 
         if ( $is_video ) {
-            $previews    = edd_bulk_lite_upload_generate_video_previews( $file_path );
-            $preview_url = isset( $previews['preview'] ) ? edd_bulk_lite_path_to_url( $previews['preview'] ) : '';
-            $poster_url  = isset( $previews['poster'] ) ? edd_bulk_lite_path_to_url( $previews['poster'] ) : '';
+            $previews    = aobulk_upload_generate_video_previews( $file_path );
+            $preview_url = isset( $previews['preview'] ) ? aobulk_path_to_url( $previews['preview'] ) : '';
+            $poster_url  = isset( $previews['poster'] ) ? aobulk_path_to_url( $previews['poster'] ) : '';
             // Poster frame doubles as thumbnail + featured image.
             $thumbnail_url = $poster_url;
 
@@ -135,12 +142,12 @@ function edd_bulk_lite_upload_handle_file_uploads_callback() {
                 );
             }
         } else {
-            $previews = edd_bulk_lite_upload_generate_resized_images( $file_path ) ?: [];
+            $previews = aobulk_upload_generate_resized_images( $file_path ) ?: [];
             if ( isset( $previews['thumbnail'] ) ) {
-                $thumbnail_url = edd_bulk_lite_path_to_url( $previews['thumbnail'] );
+                $thumbnail_url = aobulk_path_to_url( $previews['thumbnail'] );
             }
             if ( isset( $previews['preview'] ) ) {
-                $preview_url = edd_bulk_lite_path_to_url( $previews['preview'] );
+                $preview_url = aobulk_path_to_url( $previews['preview'] );
             } elseif ( ! $protect ) {
                 $preview_url = $original_url;
             }
@@ -148,9 +155,9 @@ function edd_bulk_lite_upload_handle_file_uploads_callback() {
 
         // Track the public preview files against the original so they can be
         // found again later (S3 cleanup, batch rollback).
-        update_post_meta( $attachment_id, '_edd_bulk_previews', $previews );
+        update_post_meta( $attachment_id, '_aobulk_previews', $previews );
         // Fingerprint used for duplicate detection at import time.
-        update_post_meta( $attachment_id, '_edd_bulk_file_hash', md5_file( $file_path ) );
+        update_post_meta( $attachment_id, '_aobulk_file_hash', md5_file( $file_path ) );
 
         $file_urls[] = [
             'attachment_id' => $attachment_id,
@@ -170,4 +177,4 @@ function edd_bulk_lite_upload_handle_file_uploads_callback() {
 
     wp_send_json_success( [ 'files' => $file_urls, 'errors' => $errors ] );
 }
-add_action( 'wp_ajax_edd_bulk_lite_upload_handle_file_uploads', 'edd_bulk_lite_upload_handle_file_uploads_callback' );
+add_action( 'wp_ajax_aobulk_upload_handle_file_uploads', 'aobulk_upload_handle_file_uploads_callback' );

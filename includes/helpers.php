@@ -12,16 +12,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Whether PHP debug logging is switched on.
  */
-function edd_bulk_lite_debug_enabled() {
-    return get_option( 'edd_bulk_lite_uploader_php_debugging' ) === 'on';
+function aobulk_debug_enabled() {
+    return get_option( 'aobulk_uploader_php_debugging' ) === 'on';
 }
 
 /**
  * Log only when debugging is on.
  */
-function edd_bulk_lite_log( $value ) {
-    if ( edd_bulk_lite_debug_enabled() ) {
-        edd_bulk_lite_debug_log( $value );
+function aobulk_log( $value ) {
+    if ( aobulk_debug_enabled() ) {
+        aobulk_debug_log( $value );
     }
 }
 
@@ -30,7 +30,7 @@ function edd_bulk_lite_log( $value ) {
  * can't be listed or fetched over HTTP (Apache/LiteSpeed honour .htaccess;
  * the random filenames we use cover nginx).
  */
-function edd_bulk_lite_protect_directory( $dir ) {
+function aobulk_protect_directory( $dir ) {
     $dir = trailingslashit( $dir );
     if ( ! file_exists( $dir ) ) {
         wp_mkdir_p( $dir );
@@ -46,18 +46,18 @@ function edd_bulk_lite_protect_directory( $dir ) {
 /**
  * The plugin's private working directory (CSV files, debug log).
  */
-function edd_bulk_lite_get_work_dir() {
+function aobulk_get_work_dir() {
     $uploads = wp_upload_dir( null, false );
-    $dir     = trailingslashit( $uploads['basedir'] ) . 'bulk-edd-upload-import-files/';
-    edd_bulk_lite_protect_directory( $dir );
+    $dir     = trailingslashit( $uploads['basedir'] ) . 'aobulk-files/';
+    aobulk_protect_directory( $dir );
     return $dir;
 }
 
 /**
  * Whether original (paid) files are stored in EDD's protected folder.
  */
-function edd_bulk_lite_protect_originals_enabled() {
-    return get_option( 'edd_bulk_lite_upload_protect_originals', 'on' ) === 'on' && function_exists( 'edd_set_upload_dir' );
+function aobulk_protect_originals_enabled() {
+    return get_option( 'aobulk_upload_protect_originals', 'on' ) === 'on' && function_exists( 'edd_set_upload_dir' );
 }
 
 /**
@@ -65,8 +65,8 @@ function edd_bulk_lite_protect_originals_enabled() {
  * ever used, so endpoints can't be used to make the server fetch arbitrary
  * internal/external URLs (SSRF).
  */
-function edd_bulk_lite_upload_is_local_upload_url( $url ) {
-    return (bool) edd_bulk_lite_upload_resolve_safe_upload_file( $url );
+function aobulk_upload_is_local_upload_url( $url ) {
+    return (bool) aobulk_upload_resolve_safe_upload_file( $url );
 }
 
 /**
@@ -74,7 +74,7 @@ function edd_bulk_lite_upload_is_local_upload_url( $url ) {
  * validated absolute path, refusing anything that doesn't resolve to a real
  * file inside the uploads directory.
  */
-function edd_bulk_lite_upload_resolve_safe_upload_file( $url_or_path ) {
+function aobulk_upload_resolve_safe_upload_file( $url_or_path ) {
     if ( empty( $url_or_path ) || ! is_string( $url_or_path ) ) {
         return false;
     }
@@ -115,7 +115,7 @@ function edd_bulk_lite_upload_resolve_safe_upload_file( $url_or_path ) {
 /**
  * Converts an absolute path inside the uploads dir to its public URL.
  */
-function edd_bulk_lite_path_to_url( $path ) {
+function aobulk_path_to_url( $path ) {
     $uploads = wp_upload_dir( null, false );
     $basedir = untrailingslashit( $uploads['basedir'] );
     if ( strpos( $path, $basedir . '/' ) !== 0 ) {
@@ -129,7 +129,7 @@ function edd_bulk_lite_path_to_url( $path ) {
  * Public folder that previews (thumbnails, watermarked images, video clips)
  * are written to: the normal dated uploads folder, never EDD's protected one.
  */
-function edd_bulk_lite_get_public_preview_dir() {
+function aobulk_get_public_preview_dir() {
     $uploads = wp_upload_dir();
     wp_mkdir_p( $uploads['path'] );
     return trailingslashit( $uploads['path'] );
@@ -145,16 +145,16 @@ function edd_bulk_lite_get_public_preview_dir() {
  *
  * @return array|false ['thumbnail' => path, 'preview' => path] or false.
  */
-function edd_bulk_lite_upload_generate_resized_images( $original_file_path ) {
+function aobulk_upload_generate_resized_images( $original_file_path ) {
     $info      = pathinfo( $original_file_path );
     $extension = strtolower( $info['extension'] ?? '' );
 
     if ( ! in_array( $extension, [ 'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif' ], true ) ) {
-        edd_bulk_lite_log( "Unsupported file type for resizing: $extension" );
+        aobulk_log( "Unsupported file type for resizing: $extension" );
         return false;
     }
 
-    $dir     = edd_bulk_lite_get_public_preview_dir();
+    $dir     = aobulk_get_public_preview_dir();
     $results = [];
     $sizes   = [
         'thumbnail' => [ 150, 150, '-eddb-thumb' ],
@@ -164,7 +164,7 @@ function edd_bulk_lite_upload_generate_resized_images( $original_file_path ) {
     foreach ( $sizes as $key => $size ) {
         $editor = wp_get_image_editor( $original_file_path );
         if ( is_wp_error( $editor ) ) {
-            edd_bulk_lite_log( 'Error generating resized images: ' . $editor->get_error_message() );
+            aobulk_log( 'Error generating resized images: ' . $editor->get_error_message() );
             return false;
         }
         $current = $editor->get_size();
@@ -175,7 +175,7 @@ function edd_bulk_lite_upload_generate_resized_images( $original_file_path ) {
         $filename = wp_unique_filename( $dir, $info['filename'] . $size[2] . '.' . $extension );
         $saved    = $editor->save( $dir . $filename );
         if ( is_wp_error( $saved ) ) {
-            edd_bulk_lite_log( 'Error saving resized image: ' . $saved->get_error_message() );
+            aobulk_log( 'Error saving resized image: ' . $saved->get_error_message() );
             return false;
         }
         $results[ $key ] = $saved['path'];
@@ -189,7 +189,7 @@ function edd_bulk_lite_upload_generate_resized_images( $original_file_path ) {
  * (that needs ffmpeg and is part of the Full version). Videos use the
  * placeholder image instead.
  */
-function edd_bulk_lite_upload_generate_video_previews( $video_path ) {
+function aobulk_upload_generate_video_previews( $video_path ) {
     return [];
 }
 
@@ -199,8 +199,8 @@ function edd_bulk_lite_upload_generate_video_previews( $video_path ) {
  *
  * @return int|WP_Error Attachment ID.
  */
-function edd_bulk_lite_attach_local_file( $path, $parent_id = 0 ) {
-    $url      = edd_bulk_lite_path_to_url( $path );
+function aobulk_attach_local_file( $path, $parent_id = 0 ) {
+    $url      = aobulk_path_to_url( $path );
     $existing = $url ? attachment_url_to_postid( $url ) : 0;
     if ( $existing ) {
         if ( $parent_id && ! wp_get_post_parent_id( $existing ) ) {
@@ -224,7 +224,9 @@ function edd_bulk_lite_attach_local_file( $path, $parent_id = 0 ) {
     );
 
     if ( ! is_wp_error( $id ) ) {
-        require_once ABSPATH . 'wp-admin/includes/image.php';
+        if ( ! function_exists( 'wp_generate_attachment_metadata' ) ) {
+            require_once ABSPATH . 'wp-admin/includes/image.php';
+        }
         wp_update_attachment_metadata( $id, wp_generate_attachment_metadata( $id, $path ) );
     }
 
@@ -234,27 +236,29 @@ function edd_bulk_lite_attach_local_file( $path, $parent_id = 0 ) {
 /**
  * Returns the path to the (unguessable, access-restricted) debug log file.
  */
-function edd_bulk_lite_upload_get_debug_log_path() {
-    $log_suffix = get_option( 'edd_bulk_lite_debug_log_suffix' );
+function aobulk_upload_get_debug_log_path() {
+    $log_suffix = get_option( 'aobulk_debug_log_suffix' );
     if ( ! $log_suffix ) {
         $log_suffix = wp_generate_password( 20, false, false );
-        update_option( 'edd_bulk_lite_debug_log_suffix', $log_suffix, false );
+        update_option( 'aobulk_debug_log_suffix', $log_suffix, false );
     }
-    return edd_bulk_lite_get_work_dir() . 'edd-bulk-debug-' . $log_suffix . '.log';
+    return aobulk_get_work_dir() . 'aobulk-debug-' . $log_suffix . '.log';
 }
 
 /**
  * Appends a line to the debug log. Rotates the log at 5 MB so it can't grow
  * without limit.
  */
-function edd_bulk_lite_debug_log( $value ) {
-    $log_file = edd_bulk_lite_upload_get_debug_log_path();
+function aobulk_debug_log( $value ) {
+    $log_file = aobulk_upload_get_debug_log_path();
     $output   = is_scalar( $value ) ? (string) $value : wp_json_encode( $value );
 
     if ( file_exists( $log_file ) && filesize( $log_file ) > 5 * MB_IN_BYTES ) {
         global $wp_filesystem;
         if ( empty( $wp_filesystem ) ) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
+            if ( ! function_exists( 'WP_Filesystem' ) ) {
+                require_once ABSPATH . 'wp-admin/includes/file.php';
+            }
             WP_Filesystem();
         }
         $wp_filesystem->move( $log_file, $log_file . '.1', true );
@@ -267,48 +271,35 @@ function edd_bulk_lite_debug_log( $value ) {
 }
 
 /**
- * Standard nonce + capability gate for every AJAX endpoint.
- */
-function edd_bulk_lite_verify_ajax_request() {
-    if ( ! current_user_can( 'manage_options' ) ) {
-        wp_send_json_error( [ 'message' => 'You are not authorized to perform this action.' ], 403 );
-    }
-    $nonce = isset( $_POST['edd_bulk_lite_upload_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['edd_bulk_lite_upload_nonce'] ) ) : '';
-    if ( ! wp_verify_nonce( $nonce, 'edd_bulk_lite_upload' ) ) {
-        wp_send_json_error( [ 'message' => 'Invalid nonce. Please reload the page and try again.' ], 403 );
-    }
-}
-
-/**
  * Absolute path for a generated CSV, given only its file name. CSVs are
  * always looked up by name inside the private work dir, never by a
  * client-supplied path or URL.
  */
-function edd_bulk_lite_csv_path_from_name( $name ) {
+function aobulk_csv_path_from_name( $name ) {
     $name = basename( (string) $name );
-    if ( ! preg_match( '/^edd_bulk_lite_import_[0-9_]+_[A-Za-z0-9]{12}\.csv$/', $name ) ) {
+    if ( ! preg_match( '/^aobulk_import_[0-9_]+_[A-Za-z0-9]{12}\.csv$/', $name ) ) {
         return false;
     }
-    $path = edd_bulk_lite_get_work_dir() . $name;
+    $path = aobulk_get_work_dir() . $name;
     return file_exists( $path ) ? $path : false;
 }
 
 /**
  * Daily cleanup: delete generated CSVs older than 7 days.
  */
-function edd_bulk_lite_cleanup_old_csvs() {
-    $files = glob( edd_bulk_lite_get_work_dir() . 'edd_bulk_lite_import_*.csv' );
+function aobulk_cleanup_old_csvs() {
+    $files = glob( aobulk_get_work_dir() . 'aobulk_import_*.csv' );
     foreach ( (array) $files as $file ) {
         if ( filemtime( $file ) < time() - 7 * DAY_IN_SECONDS ) {
             wp_delete_file( $file );
         }
     }
 }
-add_action( 'edd_bulk_lite_upload_cleanup_cron', 'edd_bulk_lite_cleanup_old_csvs' );
+add_action( 'aobulk_upload_cleanup_cron', 'aobulk_cleanup_old_csvs' );
 
 /**
  * array_filter() callback: true for non-empty CSV cells (null-safe).
  */
-function edd_bulk_lite_cell_has_value( $value ) {
+function aobulk_cell_has_value( $value ) {
     return $value !== null && $value !== '';
 }
