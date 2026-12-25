@@ -4,9 +4,9 @@
  * Plugin URI: https://wordpress.org/plugins/ao-bulk-uploader-for-edd/
  * Description: Bulk upload images and videos to create Easy Digital Downloads items quickly, with protected storage for your original files and bulk tools for tags, categories and prices.
  * Text Domain: ao-bulk-uploader-for-edd
- * Version: 1.0.3
+ * Version: 1.0.4
  * Author: Adam Langley
- * Author URI: https://aodigital.com.au
+ * Author URI: https://profiles.wordpress.org/aodigitalau/
  * Requires at least: 6.2
  * Requires PHP: 8.0
  * License: GPL v2 or later
@@ -33,7 +33,11 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'AOBULK_PLUGIN_VERSION', '1.0.3' );
+// There is no "Requires Plugins" header on purpose. The plugin works with Easy Digital Downloads and with
+// Easy Digital Downloads (Pro), which has another slug. With the header WordPress refuses to activate the plugin
+// on sites that only have Pro. includes/bootstrap.php checks for either one and shows a notice if both are missing.
+
+define( 'AOBULK_PLUGIN_VERSION', '1.0.4' );
 define( 'AOBULK_PLUGIN_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/bootstrap.php';

@@ -4,7 +4,7 @@ Tags: bulk upload, easy digital downloads, edd, importer
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -62,6 +62,10 @@ The optional "Need help? Get in contact" form on the plugin's dashboard sends an
 If you enable Amazon S3 storage, files are uploaded to your own S3 bucket through the separate Easy Digital Downloads Amazon S3 extension, under that extension's terms.
 
 == Changelog ==
+
+= 1.0.4 =
+* The author link in the plugin header now goes to the WordPress.org profile
+* Documented why there is no "Requires Plugins" header: the plugin also works with Easy Digital Downloads (Pro), which has a different slug
 
 = 1.0.3 =
 * Uses its own "aobulk_" prefix for all code, settings and data, so it can't clash with Easy Digital Downloads or the old Lite plugin. Settings and import history from the old Lite plugin are copied across automatically
